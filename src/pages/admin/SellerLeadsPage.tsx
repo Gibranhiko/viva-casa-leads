@@ -93,9 +93,9 @@ export function SellerLeadsPage() {
     'border border-gray-200 rounded-lg px-3 py-2 text-sm outline-none focus:border-orange-400 bg-white'
 
   return (
-    <div className="min-h-screen bg-gray-50">
+    <div className="admin-list min-h-screen bg-gray-50">
       {/* Header */}
-      <div className="bg-white border-b border-gray-200 px-4 py-3 flex items-center justify-between">
+      <div className="admin-nav bg-white border-b border-gray-200 px-4 py-3 flex items-center justify-between">
         <div className="flex items-center gap-3">
           <img src={imagotipo} alt="Viva Casa" className="h-8 object-contain" />
           <div className="flex items-center gap-1 bg-gray-100 rounded-lg p-1">
@@ -133,16 +133,18 @@ export function SellerLeadsPage() {
         </div>
 
         {/* Filtros */}
-        <div className="flex flex-col gap-3 mb-4">
+        <div className="admin-filters flex flex-col gap-3 mb-4">
           <div className="flex gap-2">
             <input
               type="text"
               value={search}
               onChange={(e) => setSearch(e.target.value)}
-              placeholder="Buscar por nombre..."
+              aria-label="Buscar por nombre"
+              placeholder="Buscar por nombre"
               className="flex-1 min-w-0 border border-gray-200 rounded-lg px-3 py-2 text-sm outline-none focus:border-orange-400"
             />
             <select
+              aria-label="Filtrar por crédito"
               value={filterCredito}
               onChange={(e) => setFilterCredito(e.target.value)}
               className={selectClass}
@@ -162,24 +164,28 @@ export function SellerLeadsPage() {
           </div>
 
           {/* Municipios multiselect chips */}
-          <div className="flex flex-wrap gap-1.5">
-            {MUNICIPIOS_MTY.map(({ value, label }) => (
-              <button
-                key={value}
-                onClick={() => toggleMunicipio(value)}
-                className={`px-3 py-1 rounded-full text-xs font-medium border transition-all
+          <details>
+            <summary className="cursor-pointer text-sm font-semibold text-teal-800 py-3">
+              Filtrar por municipio · {filterMunicipios.length || 'Todos'}
+            </summary>
+            <div className="flex flex-wrap gap-1.5">
+              {MUNICIPIOS_MTY.map(({ value, label }) => (
+                <button
+                  key={value}
+                  onClick={() => toggleMunicipio(value)}
+                  className={`px-3 py-1 rounded-full text-xs font-medium border transition-all
                   ${
                     filterMunicipios.includes(value)
                       ? 'bg-orange-500 border-orange-500 text-white'
                       : 'bg-white border-gray-200 text-gray-600 hover:border-orange-300'
                   }`}
-              >
-                {label}
-              </button>
-            ))}
-          </div>
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+          </details>
         </div>
-
         {/* Tabla */}
         <div className="bg-white rounded-2xl border border-gray-200 overflow-hidden">
           {loading ? (
@@ -196,37 +202,45 @@ export function SellerLeadsPage() {
                     <th className="text-left px-4 py-3 font-medium text-gray-500">Municipio</th>
                     <th className="text-left px-4 py-3 font-medium text-gray-500">Crédito</th>
                     <th className="text-left px-4 py-3 font-medium text-gray-500">Urgencia</th>
-                    <th className="text-left px-4 py-3 font-medium text-gray-500">Flags</th>
-                    <th className="text-left px-4 py-3 font-medium text-gray-500">Status</th>
+                    <th className="text-left px-4 py-3 font-medium text-gray-500">Alertas</th>
+                    <th className="text-left px-4 py-3 font-medium text-gray-500">Estado</th>
                   </tr>
                 </thead>
                 <tbody>
                   {filtered.map((lead, i) => (
                     <tr
                       key={lead.id}
+                      tabIndex={0}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter' && e.currentTarget === e.target) e.currentTarget.click()
+                      }}
                       onClick={() => navigate(`/admin/vendedores/${lead.id}`)}
                       className={`border-b border-gray-100 cursor-pointer hover:bg-orange-50 transition-colors
                         ${i % 2 === 0 ? 'bg-white' : 'bg-gray-50/50'}`}
                     >
-                      <td className="px-4 py-3 font-medium text-gray-900">
+                      <td data-label="Nombre" className="px-4 py-3 font-medium text-gray-900">
                         {lead.archived ? '[Archivado] ' : ''}
                         {lead.nombre}
                       </td>
-                      <td className="px-4 py-3 text-gray-600">{lead.whatsapp}</td>
-                      <td className="px-4 py-3 text-gray-500">
+                      <td data-label="WhatsApp" className="px-4 py-3 text-gray-600">
+                        {lead.whatsapp}
+                      </td>
+                      <td data-label="Municipio" className="px-4 py-3 text-gray-500">
                         {MUNICIPIO_LABELS[lead.municipio] ?? lead.municipio ?? '—'}
                       </td>
-                      <td className="px-4 py-3 text-gray-500 text-xs">
+                      <td data-label="Crédito" className="px-4 py-3 text-gray-500 text-xs">
                         {lead.situacionCredito
                           ? (CREDITO_LABELS[lead.situacionCredito] ?? lead.situacionCredito)
                           : '—'}
                       </td>
-                      <td className="px-4 py-3 text-gray-500 text-xs">{lead.urgencia ?? '—'}</td>
-                      <td className="px-4 py-3">
+                      <td data-label="Urgencia" className="px-4 py-3 text-gray-500 text-xs">
+                        {lead.urgencia ?? '—'}
+                      </td>
+                      <td data-label="Alertas" className="px-4 py-3">
                         <span className="text-xs">{String(lead.reviewState || 'Por revisar')}</span>
                         {lead.redFlags.length > 0 && <RedFlagsCell flags={lead.redFlags} />}
                       </td>
-                      <td className="px-4 py-3">
+                      <td data-label="Estado" className="px-4 py-3">
                         <span
                           className={`px-2 py-1 rounded-full text-xs font-medium ${STATUS_COLORS[lead.status] ?? 'bg-gray-100 text-gray-500'}`}
                         >

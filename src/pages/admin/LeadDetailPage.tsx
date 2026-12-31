@@ -1,3 +1,4 @@
+import { local } from '@/lib/api'
 import { archive, update, getRow, failed } from '@/lib/contacts'
 import { useEffect, useState } from 'react'
 import { useParams, useNavigate } from 'react-router'
@@ -337,7 +338,7 @@ export function LeadDetailPage() {
   const tipoCredito = lead.tipoCredito as string | null
 
   return (
-    <div className="min-h-screen bg-gray-50">
+    <div className="admin-detail min-h-screen bg-gray-50">
       {/* Header */}
       <div className="bg-white border-b border-gray-200 px-4 py-3 flex items-center gap-3">
         {editing ? (
@@ -387,7 +388,7 @@ export function LeadDetailPage() {
 
       <div className="max-w-2xl mx-auto px-4 py-6 flex flex-col gap-4">
         {/* Acciones rápidas */}
-        {!editing && (
+        {!local && !editing && (
           <div className="flex gap-2 flex-wrap">
             <a
               href={`https://wa.me/52${lead.whatsapp}`}
@@ -410,7 +411,7 @@ export function LeadDetailPage() {
 
         {/* Status */}
         {!editing && (
-          <Section title="Status del lead">
+          <Section title="Estado del registro">
             <a className="font-semibold text-teal-800" href={'/equipo?tipo=buy&id=' + id}>
               Asignar y dar seguimiento →
             </a>

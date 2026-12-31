@@ -13,10 +13,10 @@ for (const [key, target] of Object.entries({
   if (process.env[key] !== target) throw Error('Falta el emulador local ' + key)
 }
 const app = initializeApp({ projectId })
-for (const [uid, role] of [
-  ['admin', 'admin'],
-  ['asesor', 'advisor'],
-  ['asesor2', 'advisor'],
+for (const [uid, role, name] of [
+  ['admin', 'admin', 'Administración'],
+  ['asesor', 'advisor', 'Laura Reyes'],
+  ['asesor2', 'advisor', 'Daniel Ruiz'],
 ]) {
   await getAuth(app).createUser({
     uid,
@@ -26,7 +26,7 @@ for (const [uid, role] of [
   })
   await getFirestore(app)
     .doc('staff/' + uid)
-    .set({ active: true, role, name: uid + ' local' })
+    .set({ active: true, role, name })
 }
 const { loadFixtures } = await import('./fixtures.mjs')
 await loadFixtures(getFirestore(app))

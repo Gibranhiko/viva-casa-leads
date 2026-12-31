@@ -18,7 +18,7 @@ const env = import.meta.env
 export const local = import.meta.env.DEV && import.meta.env.MODE === 'emulator'
 
 export const privacy = local
-  ? '/privacidad-local'
+  ? '/privacidad'
   : /^https:\/\/[^\s]+$/.test(env.VITE_PRIVACY_URL || '')
     ? env.VITE_PRIVACY_URL
     : ''

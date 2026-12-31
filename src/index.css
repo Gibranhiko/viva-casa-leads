@@ -9,3 +9,141 @@ a,
 [role='button'] {
   touch-action: manipulation;
 }
+
+@media (max-width: 800px) {
+  .admin-list button,
+  .admin-list input,
+  .admin-list select {
+    min-height: 44px;
+  }
+  .admin-filters > div {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .admin-filters input,
+  .admin-filters select {
+    font-size: 16px;
+    min-width: 0;
+    width: 100%;
+  }
+  .admin-nav {
+    flex-wrap: wrap;
+    gap: 6px;
+    padding-block: 9px;
+  }
+  .admin-nav > div:first-child {
+    gap: 6px;
+  }
+  .admin-nav > div:last-child {
+    flex: auto;
+    justify-content: flex-end;
+  }
+  .admin-list table,
+  .admin-list tbody {
+    display: block;
+  }
+  .admin-list thead {
+    position: absolute;
+    clip-path: inset(50%);
+    height: 1px;
+    width: 1px;
+    overflow: hidden;
+  }
+  .admin-list tr {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 9px;
+    padding: 16px;
+  }
+  .admin-list td {
+    display: block;
+    padding: 0;
+    overflow-wrap: anywhere;
+    font-size: 14px;
+  }
+  .admin-list td:first-child {
+    font-size: 17px;
+    font-weight: 700;
+    grid-column: 1/-1;
+    color: #143b39;
+  }
+  .admin-list td:not(:first-child)::before {
+    content: attr(data-label);
+    display: block;
+    font-size: 12px;
+    color: #556962;
+    margin-bottom: 4px;
+  }
+  .admin-list td[data-label='Alertas'] {
+    grid-column: 1/-1;
+  }
+}
+@media (max-width: 550px) {
+  .admin-nav {
+    display: grid;
+    grid-template-columns: 1fr auto;
+  }
+  .admin-nav > div:first-child {
+    display: contents;
+  }
+  .admin-nav > div:first-child > div {
+    grid-area: 2/1/3/3;
+  }
+  .admin-nav > div:first-child button {
+    flex: 1;
+    font-size: 14px;
+  }
+  .admin-list > div:nth-child(2) {
+    padding-top: 12px;
+  }
+}
+
+.admin-detail > div:first-child button:not(.bg-orange-500) {
+  color: #145a50;
+}
+.admin-detail > div:first-child > div button:last-child {
+  color: #aa3119;
+}
+@media (max-width: 650px) {
+  .admin-detail > div:first-child {
+    display: grid;
+    grid-template-columns: 1fr auto;
+    padding-block: 6px 12px;
+    gap: 4px;
+  }
+  .admin-detail > div:first-child > button:first-child {
+    justify-self: start;
+  }
+  .admin-detail > div:first-child h1 {
+    grid-area: 2/1/3/3;
+    white-space: normal;
+    overflow-wrap: anywhere;
+    font-size: 20px;
+  }
+  .admin-detail > div:first-child > div {
+    gap: 16px;
+  }
+  .admin-detail > div:first-child > div button {
+    padding-inline: 7px;
+  }
+  .admin-detail button,
+  .admin-detail a {
+    min-height: 44px;
+  }
+  .admin-detail a {
+    display: inline-flex;
+    align-items: center;
+  }
+  .admin-detail input:not([type='checkbox']),
+  .admin-detail select,
+  .admin-detail textarea {
+    min-width: 0;
+    min-height: 44px;
+    font-size: 16px;
+    max-width: 100%;
+  }
+  .admin-detail > div:nth-child(2) {
+    padding-top: 14px;
+    overflow-wrap: anywhere;
+  }
+}

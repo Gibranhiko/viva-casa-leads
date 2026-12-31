@@ -360,12 +360,7 @@ p {
   font-size: 16px;
   margin-bottom: 16px;
 }
-.flow .main {
-  padding-block: 20px 30px;
-}
-.flow .left {
-  min-height: 540px;
-}
+
 .field,
 fieldset {
   margin: 16px 0 0;
@@ -568,12 +563,7 @@ select[aria-invalid='true'] {
 .listing:hover {
   border-color: var(--sea);
 }
-.listing img {
-  width: 64px;
-  height: 76px;
-  border-radius: 10px;
-  object-fit: cover;
-}
+
 .listing span {
   min-width: 0;
 }
@@ -583,10 +573,7 @@ select[aria-invalid='true'] {
   color: var(--t);
   display: block;
 }
-.listing .last {
-  margin-left: auto;
-  flex: none;
-}
+
 .line.wrap {
   flex-wrap: wrap;
 }
@@ -665,23 +652,7 @@ dialog li {
 [hidden] {
   display: none !important;
 }
-@media (min-width: 821px) {
-  .flow .left .art {
-    max-height: 810px;
-  }
-  .flow .left {
-    background: #bcdfdc;
-  }
-  .flow .story {
-    top: 46px;
-  }
-  .flow .story h2 {
-    font-size: clamp(34px, 3.6vw, 52px);
-  }
-  .flow .main {
-    padding-inline: clamp(32px, 4.5vw, 65px);
-  }
-}
+
 @media (max-width: 1000px) and (min-width: 821px) {
   .shell {
     grid-template-columns: 43% 1fr;
@@ -741,9 +712,7 @@ dialog li {
   .flow .main {
     padding-top: 0;
   }
-  .flow .left {
-    display: none;
-  }
+
   .intro {
     font-size: 15px;
     margin-bottom: 18px;
@@ -944,17 +913,8 @@ dialog li {
 .main .option span:nth-child(2) {
   min-width: 0;
 }
-.main .listing span.last {
-  flex-shrink: 0;
-}
+
 @media (min-width: 821px) {
-  .flow .left .art {
-    height: 100%;
-    max-height: 740px;
-  }
-  .flow .left .story {
-    top: 40px;
-  }
   .story h2 {
     font-size: clamp(34px, 4vw, 53px);
   }
@@ -997,25 +957,6 @@ dialog li {
   overflow-wrap: anywhere;
 }
 
-.teamlinks,
-.numberfields {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(120px, 1fr));
-  gap: 9px;
-}
-.teamlinks a {
-  background: #e5f1ed;
-  border-radius: 12px;
-  padding: 13px 4px;
-  font-weight: 650;
-  text-align: center;
-  text-decoration: none;
-  color: var(--sea);
-  font-size: 14px;
-}
-.teamlinks a:hover {
-  background: #d3e9df;
-}
 .checklist .field {
   margin-top: 10px;
 }
@@ -1028,4 +969,406 @@ dialog li {
 }
 .form-view .box a {
   display: block;
+}
+
+/* El ancho sigue la tarea. Solo la portada tiene dos paneles. */
+.focused {
+  max-width: 548px;
+}
+.editor {
+  max-width: 930px;
+}
+.workspace {
+  max-width: 1120px;
+}
+.flow {
+  display: block;
+  min-height: 0;
+  border-radius: 22px;
+}
+.flow .main {
+  padding: 22px 34px 32px;
+}
+.flow .topline {
+  margin-bottom: 7px;
+}
+.flow .intro {
+  max-width: none;
+}
+.form-done {
+  padding-top: 12px;
+}
+.form-done .accent {
+  margin-bottom: 6px;
+}
+.form-contact .primary {
+  margin-top: 10px;
+}
+.form-contact a,
+.form-view a.textbtn {
+  display: flex;
+  align-items: center;
+  min-height: 44px;
+  width: fit-content;
+}
+.form-view .box a {
+  display: inline-flex;
+  margin-right: 16px;
+}
+.form-view .hint {
+  margin-block: 10px;
+}
+.form-view .warnline {
+  margin: 5px 0;
+}
+.form-view .photoRow:empty,
+.form-view .hint:empty {
+  display: none;
+}
+#account span {
+  overflow-wrap: anywhere;
+  text-align: right;
+  font-weight: 600;
+}
+#account .textbtn {
+  padding: 0 8px;
+}
+summary {
+  cursor: pointer;
+  padding: 12px 0;
+  color: var(--sea);
+  font-weight: 650;
+  font-size: 14px;
+}
+details {
+  margin-top: 14px;
+  border-top: 1px solid var(--b);
+}
+details p {
+  font-size: 14px;
+}
+#group-type .chip,
+#group-payment .chip {
+  flex: auto;
+}
+#group-rooms .chip,
+#group-baths .chip {
+  flex: 1;
+}
+.numberfields,
+.propertyGrid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0 24px;
+}
+.numberfields {
+  gap: 10px;
+}
+.propertyGrid > * {
+  min-width: 0;
+}
+.propertyGrid {
+  margin-bottom: 14px;
+}
+.editor .primary {
+  display: flex;
+  max-width: 420px;
+  margin-inline: auto;
+}
+.checklist legend {
+  font-size: 18px;
+  margin: 0;
+}
+.checklist details {
+  margin-top: 8px;
+}
+.workspace .shell {
+  background: none;
+  border: none;
+  box-shadow: none;
+}
+.workspace .main {
+  padding: 0;
+}
+.workspace .head {
+  padding: 0;
+}
+.teamlinks {
+  display: flex;
+  gap: 6px;
+  padding-bottom: 12px;
+  border-bottom: 1px solid var(--b);
+  margin-bottom: 22px;
+}
+.teamlinks a {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 44px;
+  padding: 8px 14px;
+  border-radius: 10px;
+  font-size: 14px;
+  font-weight: 650;
+  text-decoration: none;
+}
+.teamlinks a:hover,
+.teamlinks a[aria-current] {
+  background: #d9eee5;
+}
+.listTitle,
+.tools {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  margin: 0 0 18px;
+}
+.listTitle .primary {
+  margin: 0;
+  width: auto;
+}
+.listTitle h1 {
+  margin-bottom: 5px;
+}
+.listTitle p {
+  font-size: 15px;
+}
+.tools select {
+  width: 265px;
+}
+#listings {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 315px), 1fr));
+  gap: 14px;
+}
+.listing {
+  margin: 0;
+  background: white;
+  padding: 15px 17px;
+  align-items: start;
+  box-shadow: 0 3px 14px #17363204;
+}
+.listingInfo {
+  display: grid;
+  width: 100%;
+  gap: 4px;
+}
+.listingInfo strong {
+  font-size: 18px;
+  letter-spacing: -0.02em;
+}
+.listingInfo b {
+  font-size: 16px;
+}
+.status,
+.review {
+  font-size: 13px;
+  font-weight: 650;
+  line-height: 1.4;
+}
+.status {
+  background: #edf0ee;
+  border-radius: 8px;
+  padding: 4px 9px;
+  flex: none;
+  color: var(--t);
+}
+.status.available {
+  background: #def3e8;
+  color: var(--sea);
+}
+.review {
+  border-top: 1px solid #e6ece8;
+  padding-top: 8px;
+  margin-top: 4px;
+  color: var(--sea);
+}
+.review.warning {
+  color: #9d350c;
+}
+.workspace .box {
+  background: #edf3ef;
+}
+@media (max-width: 820px) {
+  .screen .head {
+    height: 62px;
+  }
+  .focused,
+  .editor,
+  .workspace {
+    width: 100%;
+  }
+  .focused {
+    max-width: 560px;
+  }
+  .flow .main {
+    padding: 0 18px 12px;
+  }
+  .flow .topline {
+    margin-bottom: 3px;
+  }
+  .bars {
+    margin-bottom: 16px;
+  }
+  .flow h1 {
+    font-size: clamp(24px, 6.6vw, 28px);
+  }
+  .flow .intro {
+    margin-bottom: 12px;
+  }
+  .flow .chip {
+    padding-inline: 9px;
+    font-size: 14px;
+  }
+  .flow .row {
+    gap: 6px;
+  }
+  .field label,
+  legend {
+    margin-bottom: 5px;
+    font-size: 14px;
+  }
+  .field input:not([type='checkbox']),
+  select {
+    min-height: 46px;
+    padding-block: 9px;
+  }
+  .money span {
+    top: 12px;
+  }
+  .primary,
+  .secondary {
+    min-height: 48px;
+  }
+  .workspace {
+    padding: 0 16px 22px;
+    background: #f6f7f3;
+    min-height: 100svh;
+  }
+  .workspace .main {
+    padding: 0;
+  }
+  .teamlinks {
+    margin-bottom: 15px;
+    padding-bottom: 8px;
+    flex-wrap: wrap;
+    gap: 4px;
+  }
+  .teamlinks a {
+    padding: 6px 10px;
+    flex: auto;
+  }
+  .tools {
+    gap: 8px;
+  }
+  .listTitle,
+  .tools {
+    margin-bottom: 12px;
+  }
+  .tools input,
+  .tools select {
+    min-height: 44px;
+    padding: 9px;
+  }
+  #listings {
+    gap: 10px;
+  }
+  .listing {
+    padding: 12px 14px;
+  }
+  .listingInfo strong {
+    font-size: 17px;
+  }
+  .listingInfo {
+    gap: 2px;
+  }
+  .review {
+    padding-top: 6px;
+  }
+  .editor .box {
+    padding: 10px 12px;
+    margin: 8px 0;
+  }
+}
+@media (max-width: 700px) {
+  .propertyGrid {
+    display: block;
+  }
+  .form-details .checklist {
+    margin-top: 22px;
+    border-top: 1px solid var(--b);
+  }
+  .listTitle,
+  .tools {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 9px;
+  }
+  .tools select,
+  .listTitle .primary {
+    width: 100%;
+  }
+  .form-property .primary {
+    margin-top: 6px;
+  }
+  .flow .row .chip {
+    min-height: 44px;
+  }
+}
+@media (max-width: 420px) {
+  #group-type .row,
+  #group-payment .row {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+  }
+  .flow .main {
+    padding-inline: 16px;
+  }
+  .workspace .main {
+    padding: 0;
+  }
+  #account span {
+    font-size: 12px;
+    max-width: 34vw;
+  }
+  .brand {
+    font-size: 20px;
+    gap: 5px;
+  }
+  .flow .field,
+  .flow fieldset {
+    margin-top: 11px;
+  }
+  .form-first .ck {
+    padding-block: 8px;
+  }
+  .form-first .primary {
+    margin-top: 6px;
+  }
+}
+@media (max-width: 380px), (max-height: 680px) and (max-width: 820px) {
+  .left {
+    height: clamp(115px, 21svh, 166px);
+  }
+  .form-home .intro {
+    margin-bottom: 12px;
+  }
+  .option {
+    padding: 11px;
+    gap: 9px;
+  }
+  .team {
+    margin-top: 10px;
+    padding-top: 5px;
+  }
+}
+
+@media (max-width: 550px) {
+  .teamlinks.adminNav {
+    gap: 2px;
+  }
+  .teamlinks.adminNav a {
+    font-size: 13px;
+    padding-inline: 3px;
+  }
 }

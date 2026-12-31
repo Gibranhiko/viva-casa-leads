@@ -10,7 +10,7 @@ import {
   CalendarDays,
   KeyRound,
 } from 'lucide-react'
-import { api, session, logout, type Member } from './lib/api'
+import { api, session, logout, local, type Member } from './lib/api'
 import rules from '../functions/review.json'
 import logo from './assets/imagotipo.png'
 import { MUNICIPIOS_MTY } from './lib/municipios'
@@ -134,7 +134,7 @@ export function App({ member }: { member: Member }) {
         </div>
       </header>
       <main>
-        <nav>
+        <nav className={admin ? 'adminNav' : ''} aria-label="Equipo">
           <a href="/asesores">
             <House /> Inventario
           </a>
@@ -152,7 +152,9 @@ export function App({ member }: { member: Member }) {
                 <CircleAlert />
                 Duplicados
               </a>
-              <a href="/admin">Panel admin</a>
+              <a href="/admin" aria-label="Panel admin">
+                Panel
+              </a>
             </>
           )}
         </nav>
@@ -215,7 +217,9 @@ function Queue() {
           <small>{admin ? 'Equipo Viva Casa' : 'Mis clientes'}</small>
           <h1>{sell ? 'Propietarios' : 'Compradores'}</h1>
         </div>
-        <span>{rows.length} en lista</span>
+        <span>
+          {shown.length === rows.length ? rows.length : shown.length + ' de ' + rows.length} en lista
+        </span>
       </div>
       <div className="tools">
         <input
@@ -369,6 +373,7 @@ function Choose({
   )
 }
 function Detail() {
+  const [related, showRelated] = useState(false)
   const [edited, dirty] = useState(false),
     [d, set] = useState<Row | null>(null),
     [team, staff] = useState<Staff[]>([]),
@@ -443,7 +448,7 @@ function Detail() {
           </p>
         </div>
         <div className="actions">
-          {/^\d{10}$/.test(row.whatsapp) && !row.whatsapp.startsWith('0') && (
+          {!local && /^\d{10}$/.test(row.whatsapp) && !row.whatsapp.startsWith('0') && (
             <a
               className="button"
               href={'https://wa.me/52' + row.whatsapp}
@@ -458,6 +463,9 @@ function Detail() {
           )}
         </div>
       </div>
+      {sell && !related && !!row.redFlags?.length && (
+        <p className="riskSummary">{row.redFlags.map(label).join(' · ')}</p>
+      )}
       {admin && (
         <form
           className="tools assign"
@@ -482,7 +490,20 @@ function Detail() {
         </form>
       )}
       <Notice text={info} />
-      <div className="split">
+      <div className="switch" role="group" aria-label="Vista del cliente">
+        <button aria-pressed={!related} onClick={() => showRelated(false)}>
+          Ficha{edited ? ' · Sin guardar' : ''}
+        </button>
+        <button aria-pressed={related} onClick={() => showRelated(true)}>
+          {sell
+            ? 'Inventario' +
+              (row.redFlags?.length
+                ? ' · ' + row.redFlags.length + (row.redFlags.length === 1 ? ' alerta' : ' alertas')
+                : '')
+            : 'Cruces · ' + row.options.length}
+        </button>
+      </div>
+      <div className={'split ' + (related ? 'related' : 'record')}>
         <form
           key={row.revision}
           onChange={() => dirty(true)}
@@ -570,18 +591,20 @@ function Detail() {
               </div>
               {sell && (
                 <>
-                  <h3>Revisión del inmueble</h3>
-                  <div className="grid">
-                    {Object.entries(rules.checks).map(([k, def]) => (
-                      <Choose
-                        key={k}
-                        name={k}
-                        title={String(def[0])}
-                        current={String(row[k] ?? '')}
-                        values={def[1] as Data}
-                      />
-                    ))}
-                  </div>
+                  <details className="reviewFields">
+                    <summary>Revisión del inmueble</summary>
+                    <div className="grid">
+                      {Object.entries(rules.checks).map(([k, def]) => (
+                        <Choose
+                          key={k}
+                          name={k}
+                          title={String(def[0])}
+                          current={String(row[k] ?? '')}
+                          values={def[1] as Data}
+                        />
+                      ))}
+                    </div>
+                  </details>
                 </>
               )}
               <label>
@@ -661,6 +684,7 @@ function Detail() {
           ) : (
             <>
               <h2>Casas compatibles · {row.options.length}</h2>
+              {edited && <p className="notice">Guarda la ficha para actualizar las coincidencias.</p>}
               {row.partial && <p>Resultado parcial de 40 propiedades del municipio.</p>}
               {!row.options.length && (
                 <section>
@@ -745,7 +769,7 @@ function Follow({ o }: { o: Option }) {
         </label>
         <label>
           Acuerdo
-          <input name="note" maxLength={300} defaultValue={o.note} />
+          <textarea rows={2} name="note" maxLength={300} defaultValue={o.note} />
         </label>
         <button className="secondary" disabled={busy}>
           <CalendarDays />

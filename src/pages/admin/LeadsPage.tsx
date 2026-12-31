@@ -69,9 +69,9 @@ export function LeadsPage() {
     'border border-gray-200 rounded-lg px-3 py-2 text-sm outline-none focus:border-orange-400 bg-white'
 
   return (
-    <div className="min-h-screen bg-gray-50">
+    <div className="admin-list min-h-screen bg-gray-50">
       {/* Header */}
-      <div className="bg-white border-b border-gray-200 px-4 py-3 flex items-center justify-between">
+      <div className="admin-nav bg-white border-b border-gray-200 px-4 py-3 flex items-center justify-between">
         <div className="flex items-center gap-2">
           <img src={imagotipo} alt="Viva Casa" className="h-8 object-contain" />
           <div className="flex items-center gap-1 bg-gray-100 rounded-lg p-1">
@@ -109,16 +109,18 @@ export function LeadsPage() {
         </div>
 
         {/* Filtros */}
-        <div className="flex flex-col gap-3 mb-4">
+        <div className="admin-filters flex flex-col gap-3 mb-4">
           <div className="flex flex-wrap gap-2">
             <input
               type="text"
               value={search}
               onChange={(e) => setSearch(e.target.value)}
-              placeholder="Buscar por nombre..."
+              aria-label="Buscar por nombre"
+              placeholder="Buscar por nombre"
               className="border border-gray-200 rounded-lg px-3 py-2 text-sm outline-none focus:border-orange-400 min-w-44"
             />
             <select
+              aria-label="Filtrar por crédito"
               value={filterCredito}
               onChange={(e) => setFilterCredito(e.target.value)}
               className={selectClass}
@@ -138,24 +140,28 @@ export function LeadsPage() {
           </div>
 
           {/* Zonas multiselect chips */}
-          <div className="flex flex-wrap gap-1.5">
-            {MUNICIPIOS_MTY.map(({ value, label }) => (
-              <button
-                key={value}
-                onClick={() => toggleZona(value)}
-                className={`px-3 py-1 rounded-full text-xs font-medium border transition-all
+          <details>
+            <summary className="cursor-pointer text-sm font-semibold text-teal-800 py-3">
+              Filtrar por municipio · {filterZonas.length || 'Todos'}
+            </summary>
+            <div className="flex flex-wrap gap-1.5">
+              {MUNICIPIOS_MTY.map(({ value, label }) => (
+                <button
+                  key={value}
+                  onClick={() => toggleZona(value)}
+                  className={`px-3 py-1 rounded-full text-xs font-medium border transition-all
                   ${
                     filterZonas.includes(value)
                       ? 'bg-orange-500 border-orange-500 text-white'
                       : 'bg-white border-gray-200 text-gray-600 hover:border-orange-300'
                   }`}
-              >
-                {label}
-              </button>
-            ))}
-          </div>
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+          </details>
         </div>
-
         {/* Tabla */}
         <div className="bg-white rounded-2xl border border-gray-200 overflow-hidden">
           {loading ? (
@@ -171,31 +177,37 @@ export function LeadsPage() {
                     <th className="text-left px-4 py-3 font-medium text-gray-500">WhatsApp</th>
                     <th className="text-left px-4 py-3 font-medium text-gray-500">Zonas</th>
                     <th className="text-left px-4 py-3 font-medium text-gray-500">Crédito</th>
-                    <th className="text-left px-4 py-3 font-medium text-gray-500">Status</th>
+                    <th className="text-left px-4 py-3 font-medium text-gray-500">Estado</th>
                   </tr>
                 </thead>
                 <tbody>
                   {filtered.map((lead, i) => (
                     <tr
                       key={lead.id}
+                      tabIndex={0}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter' && e.currentTarget === e.target) e.currentTarget.click()
+                      }}
                       onClick={() => navigate(`/admin/leads/${lead.id}`)}
                       className={`border-b border-gray-100 cursor-pointer hover:bg-orange-50 transition-colors
                         ${i % 2 === 0 ? 'bg-white' : 'bg-gray-50/50'}`}
                     >
-                      <td className="px-4 py-3 font-medium text-gray-900">
+                      <td data-label="Nombre" className="px-4 py-3 font-medium text-gray-900">
                         {lead.archived ? '[Archivado] ' : ''}
                         {lead.nombre}
                       </td>
-                      <td className="px-4 py-3 text-gray-600">{lead.whatsapp}</td>
-                      <td className="px-4 py-3 text-gray-500 text-xs">
+                      <td data-label="WhatsApp" className="px-4 py-3 text-gray-600">
+                        {lead.whatsapp}
+                      </td>
+                      <td data-label="Zonas" className="px-4 py-3 text-gray-500 text-xs">
                         {(lead.zonasInteres as string[]).map((z) => ZONA_LABELS[z] ?? z).join(', ') ||
                           '—'}
                       </td>
-                      <td className="px-4 py-3 text-gray-600">
+                      <td data-label="Crédito" className="px-4 py-3 text-gray-600">
                         {CREDITO_LABELS[lead.tipoCredito] ??
                           String(lead.pago || lead.tipoCredito || 'Por definir')}
                       </td>
-                      <td className="px-4 py-3">
+                      <td data-label="Estado" className="px-4 py-3">
                         <span
                           className={`px-2 py-1 rounded-full text-xs font-medium ${STATUS_COLORS[lead.status] ?? 'bg-gray-100 text-gray-500'}`}
                         >

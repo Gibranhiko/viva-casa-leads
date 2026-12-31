@@ -123,7 +123,6 @@ const summary = () =>
   `<div class="box"><div class="between"><div><b>${esc(zone(cur))}</b><p>${role === 'buy' ? 'Compra' : esc(cur.type)} · ${price(cur)}</p></div>${btn('first', 'Editar', 'textbtn')}</div></div>`
 const photoRow = () =>
   `<div class="field"><div class="between"><b>Fotos de la propiedad</b><span class="hint">${cur.photos.length} de 5</span></div><p class="hint">JPG, PNG o WebP de hasta 15 MB. Las reducimos a 200 KiB. Evita personas y documentos.</p><div class="photoRow">${cur.photos.map((s, i) => `<div class="photo"><img src="${esc(cur.previews?.[s] || s)}" alt="Foto ${i + 1}"><button type="button" aria-label="Quitar foto ${i + 1}" data-rm="${i}">${ic('Trash2')}</button></div>`).join('')}</div>${cur.photos.length < 5 ? btn('files', ic('Camera') + ' Elegir fotos', 'secondary') + `<input id="files" type="file" hidden multiple accept="image/jpeg,image/png,image/webp">` : ''}${err('photos')}</div>`
-const sim = () => `<div class="tags">${ic('UserRound')} ${esc(member?.name)}</div>`
 const action = (go, icon, h, p, m = '') =>
   btn(
     go,
@@ -132,10 +131,10 @@ const action = (go, icon, h, p, m = '') =>
   )
 
 $('root').innerHTML = `
-<div class="screen"><header class="head"><button class="brand" data-go="home" aria-label="Viva Casa, inicio"><img alt="" src="${logo}"><b>Viva<span>Casa</span></b></button><div class="tags">${btn('help', ic('CircleHelp') + ' Ayuda', 'help')}</div></header>
-<div class="shell" id="shell"><aside class="left" aria-hidden="true"><div class="story"><p>${ic('MapPin')} Monterrey y área metropolitana</p><h2>Tu casa en<br>Nuevo León.</h2></div>${illustration}</aside>
+<div class="screen" id="screen"><header class="head"><button class="brand" data-go="home" aria-label="Viva Casa, inicio"><img alt="" src="${logo}"><b>Viva<span>Casa</span></b></button><div class="tags" id="account">${btn('help', ic('CircleHelp') + ' Ayuda', 'help')}</div></header>
+<div class="shell" id="shell"><template id="welcome"><aside class="left" aria-hidden="true"><div class="story"><p>${ic('MapPin')} Monterrey y área metropolitana</p><h2>Tu casa en<br>Nuevo León.</h2></div>${illustration}</aside></template>
 <main class="main" id="page"></main></div>
-<footer class="note">${ic('ShieldCheck')} ${local ? 'Entorno local · Datos de prueba' : 'Viva Casa · Agencia inmobiliaria'}</footer></div>
+<footer class="note">${ic('ShieldCheck')} Viva Casa · Agencia inmobiliaria</footer></div>
 <dialog id="guide" aria-labelledby="guideTitle"><div class="between"><h2 id="guideTitle">${'Cómo funciona'}</h2><button type="button" class="x" aria-label="Cerrar" data-go="close">${ic('X')}</button></div>
 ${`<p class="sp">Para comprar, elige tu zona y presupuesto. Para vender, indica dónde está tu propiedad y su precio, o pide una valoración. Puedes agregar más detalles después del registro.</p><p class="sp">Solo pedimos tu nombre y WhatsApp para contactarte. Evita incluir datos bancarios, identificaciones o documentos.</p>`}</dialog>`
 function notice(message) {
@@ -206,7 +205,9 @@ function client() {
       (privacy
         ? '<a class="textbtn" href="' +
           esc(privacy) +
-          '" target="_blank" rel="noopener noreferrer">Aviso de privacidad</a>'
+          '" target="_blank" rel="noopener noreferrer">' +
+          (local ? 'Uso de tus datos' : 'Aviso de privacidad') +
+          '</a>'
         : '<p role="alert">Registro en pausa hasta publicar el aviso de privacidad.</p>') +
       next(buy ? 'Quiero recibir opciones' : 'Solicitar asesoría')
     )
@@ -241,49 +242,148 @@ function client() {
     btn('home', 'Volver al inicio', 'textbtn block')
   )
 }
+
+const normalize = (value) =>
+  value
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .trim()
 function card(d, i) {
+  const status = d.live ? 'Disponible' : d.paused ? 'En pausa' : 'Borrador'
+  const review = d.reviewState || 'Por revisar'
   return btn(
     'show' + i,
-    `<span class="tile mint">${ic('House')}</span><span>${esc(zone(d) || 'Sin ubicación')}<small>${price(d)}</small><small>${member.role === 'admin' ? esc(d.ownerName || d.owner) + ' · ' : ''}${d.attention ? 'Seguimiento pendiente · ' : ''}${esc(d.reviewState || 'Por revisar')}</small><small>${d.live ? 'Disponible' : d.paused ? 'En pausa' : 'Borrador'}</small></span><span class="last">${ic('ChevronRight')}</span>`,
+    '<span class="listingInfo"><span class="between"><strong>' +
+      esc(d.col || town(d) || 'Sin ubicación') +
+      '</strong><span class="status ' +
+      (d.live ? 'available' : '') +
+      '">' +
+      status +
+      '</span></span>' +
+      '<small>' +
+      esc([d.col && town(d), d.type, d.rooms && d.rooms + ' rec.'].filter(Boolean).join(' · ')) +
+      '</small>' +
+      '<span class="between"><b>' +
+      price(d) +
+      '</b>' +
+      ic('ChevronRight') +
+      '</span>' +
+      '<span class="review ' +
+      (review === 'Revisada' ? '' : 'warning') +
+      '">' +
+      esc(review) +
+      (d.attention ? ' · Seguimiento pendiente' : '') +
+      '</span>' +
+      (member.role === 'admin' ? '<small>' + esc(d.ownerName || d.owner) + '</small>' : '') +
+      '</span>',
     'listing',
   )
 }
-function reviewFields(publicForm = false) {
+let homeFilter = null
+function filterHomes() {
+  homeFilter = [$('findHome').value, $('homeStatus').value]
+  const term = normalize($('findHome').value),
+    status = $('homeStatus').value
+  const cards = homes
+    .map((h, i) => {
+      const match =
+        status === 'live'
+          ? h.live
+          : status === 'paused'
+            ? !h.live
+            : status === 'attention'
+              ? h.attention
+              : status === 'review'
+                ? h.reviewState !== 'Revisada'
+                : true
+      return match && normalize([zone(h), h.street, h.ownerName, h.type].join(' ')).includes(term)
+        ? card(h, i)
+        : ''
+    })
+    .join('')
+  $('listings').innerHTML = cards || '<p>Sin coincidencias en las fichas cargadas.</p>'
+}
+function inventoryPage() {
+  const admin = member.role === 'admin'
+  const available = homes.filter((h) => h.live).length
   return (
-    (publicForm
-      ? '<fieldset class="checklist"><legend>Sobre tu propiedad</legend><p class="hint">Responde lo que sepas. Puedes dejar preguntas pendientes y revisarlas con tu asesor.</p>'
-      : '<fieldset class="checklist"><legend>Revisión de la casa</legend><p class="hint">Para activar, confirma los primeros cuatro puntos. Si falta información, guarda un borrador.</p>') +
-    Object.entries(rules.checks)
-      .filter(([k]) => !publicForm || rules.required.includes(k))
+    '<nav class="teamlinks' +
+    (admin ? ' adminNav' : '') +
+    '" aria-label="Equipo"><a href="/asesores" aria-current="page">Inventario</a><a href="/equipo?tipo=buy">Compras</a><a href="/equipo?tipo=sell">Ventas</a>' +
+    (admin
+      ? '<a href="/equipo?tipo=duplicados">Duplicados</a><a href="/admin" aria-label="Panel admin">Panel</a>'
+      : '') +
+    '</nav>' +
+    '<div class="listTitle"><div>' +
+    heading(admin ? 'Inventario del equipo' : 'Mis propiedades') +
+    '<p>' +
+    available +
+    (available === 1 ? ' disponible · ' : ' disponibles · ') +
+    (homes.length - available) +
+    ' en pausa o borrador' +
+    (cursor ? ' · Lista parcial' : '') +
+    '</p></div>' +
+    btn('new', ic('Plus') + ' Registrar propiedad') +
+    '</div>' +
+    (homes.length
+      ? '<div class="tools"><input id="findHome" type="search" placeholder="Buscar colonia, municipio o calle" aria-label="Buscar propiedad"><select id="homeStatus" aria-label="Filtrar propiedades"><option value="">Todas las fichas</option><option value="live">Disponibles</option><option value="paused">Pausas y borradores</option><option value="review">Con alertas o por revisar</option><option value="attention">Seguimiento pendiente</option></select></div><div id="listings" aria-live="polite"></div>'
+      : '<div class="empty">' +
+        ic('HousePlus') +
+        '<h3>Registra tu primera casa</h3><p>Guárdala en borrador mientras confirmas los datos.</p></div>') +
+    (cursor ? btn('more', 'Cargar más', 'secondary') : '') +
+    '<div class="box"><b>Disponibilidad por 7 días</b><p>Reconfirma cada casa desde Editar. Los cruces consideran búsquedas de los últimos 30 días con presupuesto definido.</p></div>' +
+    (admin
+      ? '<details><summary>Mantenimiento</summary>' +
+        btn('maintenance', 'Depurar temporales vencidos', 'textbtn') +
+        '</details>'
+      : '')
+  )
+}
+function reviewFields(publicForm = false) {
+  const fieldFor = (k) => {
+    const [label, options] = rules.checks[k]
+    const choices = Object.entries(options)
       .map(
-        ([k, [title, opts]]) =>
-          '<div class="field"><label for="' +
-          k +
-          '">' +
-          title +
-          (rules.required.includes(k) ? '' : ' (opcional)') +
-          '</label><select id="' +
-          k +
-          '" name="' +
-          k +
-          '"><option value="">Por revisar</option>' +
-          Object.entries(opts)
-            .map(
-              ([v, name]) =>
-                '<option value="' +
-                v +
-                '" ' +
-                (cur[k] === v ? 'selected' : '') +
-                '>' +
-                name +
-                '</option>',
-            )
-            .join('') +
-          '</select>' +
-          err(k) +
-          '</div>',
+        ([v, t]) =>
+          '<option value="' + v + '" ' + (cur[k] === v ? 'selected' : '') + '>' + t + '</option>',
       )
-      .join('') +
+      .join('')
+    return (
+      '<div class="field"><label for="' +
+      k +
+      '">' +
+      label +
+      '</label><select id="' +
+      k +
+      '" name="' +
+      k +
+      '" aria-describedby="err-' +
+      k +
+      '"><option value="">Por revisar</option>' +
+      choices +
+      '</select>' +
+      err(k) +
+      '</div>'
+    )
+  }
+  const optional = Object.keys(rules.checks).filter((k) => !rules.required.includes(k))
+  return (
+    '<fieldset class="checklist"><legend>' +
+    (publicForm ? 'Sobre tu propiedad' : 'Revisión de la casa') +
+    '</legend><p class="hint">' +
+    (publicForm
+      ? 'Responde solo lo que sepas.'
+      : 'Confirma estos cuatro puntos para activar o guarda un borrador.') +
+    '</p>' +
+    rules.required.map(fieldFor).join('') +
+    (publicForm
+      ? ''
+      : '<details id="optionalChecks" ' +
+        (cur.expandChecks ? 'open' : '') +
+        '><summary>Estado físico y servicios (opcional)</summary>' +
+        optional.map(fieldFor).join('') +
+        '</details>') +
     '</fieldset>'
   )
 }
@@ -334,12 +434,7 @@ function team() {
   if (state === 'team')
     return (
       topNav('home', 'Equipo Viva Casa') +
-      heading(
-        'Acceso de asesores',
-        local
-          ? 'Pruebas locales · admin@viva.test o asesor@viva.test · Contraseña local VivaLocal-2026'
-          : 'Inicia sesión con la cuenta que te asignó Viva Casa.',
-      ) +
+      heading('Acceso de asesores', 'Usa la cuenta que te asignó Viva Casa.') +
       (field('email', 'Correo', 'type="email" autocomplete="username"') +
         field('password', 'Contraseña', 'type="password" autocomplete="current-password"', '') +
         next('Entrar'))
@@ -357,46 +452,23 @@ function team() {
       field('code', 'Código', 'inputmode="numeric" autocomplete="one-time-code" maxlength="6"', '') +
       next('Verificar')
     )
-  if (state === 'inventory')
-    return (
-      topNav('home', esc(member.name)) +
-      heading(
-        member.role === 'admin' ? 'Inventario del equipo' : 'Mis propiedades',
-        homes.length +
-          (homes.length === 1 ? ' ficha' : ' fichas') +
-          ' · ' +
-          homes.filter((h) => h.live).length +
-          ' disponibles',
-      ) +
-      '<div class="teamlinks"><a href="/equipo?tipo=buy">Compradores</a><a href="/equipo?tipo=sell">Propietarios</a>' +
-      (member.role === 'admin' ? '<a href="/equipo?tipo=duplicados">Duplicados</a>' : '') +
-      '</div>' +
-      (member.role === 'admin'
-        ? btn('admin', 'Panel administrativo', 'textbtn') +
-          btn('maintenance', 'Depurar temporales vencidos', 'textbtn')
-        : '') +
-      btn('new', ic('Plus') + ' Registrar propiedad') +
-      (homes.length
-        ? homes.map(card).join('')
-        : `<div class="empty">${ic('HousePlus')}<h3>Registra tu primera casa</h3><p>Puedes dejarla en borrador mientras confirmas precio y disponibilidad.</p></div>`) +
-      (cursor ? btn('more', 'Cargar más', 'secondary') : '') +
-      '<div class="box"><b>Disponibilidad por 7 días</b><p>Reconfirma cada ficha desde Editar. Solo se cruzan casas con búsquedas de los últimos 30 días y presupuesto definido.</p></div>' +
-      btn('logout', 'Cerrar sesión', 'textbtn block')
-    )
+  if (state === 'inventory') return inventoryPage()
   if (state === 'property')
     return (
       step(1, 'inventory', 'Ficha') +
       heading(active < 0 ? 'Registrar propiedad' : 'Editar propiedad') +
-      sim() +
       (cur.sellerId ? '<p class="hint">Captación vinculada a una solicitud de venta.</p>' : '') +
+      '<div class="propertyGrid"><div>' +
       area() +
-      field('street', 'Calle', 'maxlength="80" placeholder="Sin número"') +
+      '</div><div>' +
+      field('street', 'Calle', 'maxlength="80" placeholder="Solo la calle"') +
       '<div class="numberfields">' +
       field('number', 'Exterior', 'maxlength="16"') +
       field('unit', 'Interior (si aplica)', 'maxlength="20"') +
-      '</div>' +
+      '</div></div>' +
       chips('type', 'Tipo de propiedad', types) +
       amount() +
+      '</div>' +
       next() +
       btn('draft', 'Guardar borrador', 'textbtn block') +
       err('draft')
@@ -406,6 +478,7 @@ function team() {
       step(2, 'property', 'Ficha') +
       heading('Detalles de la propiedad') +
       `<div class="box"><b>${esc(zone(cur))}</b><p>${price(cur)} · ${esc(cur.type)}</p></div>` +
+      '<div class="propertyGrid"><div>' +
       (cur.type === 'Casa' || cur.type === 'Departamento'
         ? chips('rooms', 'Recámaras', num) + chips('baths', 'Baños', num)
         : '') +
@@ -415,8 +488,10 @@ function team() {
         'Referencia del propietario o aliado',
         'placeholder="Ej. Cliente VC-14" maxlength="65"',
       ) +
-      reviewFields() +
       photoRow() +
+      '</div><div>' +
+      reviewFields() +
+      '</div></div>' +
       ck(
         'verified',
         'Confirmé disponibilidad, permiso para ofrecer la propiedad y condiciones de comisión.',
@@ -482,12 +557,36 @@ function team() {
         : '') +
     btn('edit', ic('Pencil') + ' ' + (d.live ? 'Editar ficha' : 'Completar y activar')) +
     (d.live ? btn('pause', 'Pausar propiedad', 'secondary') : '') +
-    btn('inventory', 'Ver mis propiedades', 'textbtn block')
+    btn('inventory', member.role === 'admin' ? 'Ver inventario' : 'Ver mis propiedades', 'textbtn block')
   )
+}
+function layout(s) {
+  const work = member && ['inventory', 'property', 'details', 'view'].includes(s)
+  $('screen').className =
+    'screen ' +
+    (s === 'inventory'
+      ? 'workspace'
+      : s === 'details' || s === 'property'
+        ? 'editor'
+        : s === 'home'
+          ? ''
+          : 'focused')
+  $('shell').classList.toggle('flow', s !== 'home')
+  $('shell').querySelector('.left')?.remove()
+  if (s === 'home') {
+    $('shell').prepend($('welcome').content.cloneNode(true))
+    fit()
+  }
+  const brand = document.querySelector('.brand')
+  brand.dataset.go = work ? 'inventory' : 'home'
+  brand.setAttribute('aria-label', work ? 'Viva Casa, inventario' : 'Viva Casa, inicio')
+  $('account').innerHTML = work
+    ? '<span>' + esc(member.name) + '</span>' + btn('logout', 'Salir', 'textbtn')
+    : btn('help', ic('CircleHelp') + ' Ayuda', 'help')
 }
 function render(s = state, focus = true) {
   state = s
-  $('shell').classList.toggle('flow', s !== 'home')
+  layout(s)
   let html =
     s === 'home'
       ? heading('¿Qué quieres hacer?', 'Cuéntanos qué necesitas en dos pasos.') +
@@ -502,6 +601,11 @@ function render(s = state, focus = true) {
   $('form').onsubmit = (e) => {
     e.preventDefault()
     perform(proceed)
+  }
+  if ($('findHome')) {
+    $('findHome').oninput = filterHomes
+    $('homeStatus').onchange = filterHomes
+    filterHomes()
   }
   if (s === 'contact') pretty()
   if (focus) {
@@ -553,12 +657,18 @@ function unpack(h) {
 }
 async function inventory(more = false) {
   if (!member) member = await api('session', {})
+  const previous = homeFilter
   const page = await api('homes', { cursor: more ? cursor : null })
   homes = (more ? homes : []).concat(page.rows.map(unpack))
   cursor = page.next
   cur = {}
   active = -1
-  render('inventory')
+  render('inventory', !more)
+  if (previous && $('findHome')) {
+    $('findHome').value = previous[0] || ''
+    $('homeStatus').value = previous[1] || ''
+    filterHomes()
+  }
   await openTeamRoute()
 }
 async function view(id) {
@@ -737,6 +847,8 @@ async function go(v) {
     member = null
     challenge = ''
     cur = {}
+    homeFilter = null
+    routed = false
     homes = []
     active = -1
     extraTarget = null
@@ -766,10 +878,7 @@ async function go(v) {
       await logout()
       member = null
     }
-    if (member) {
-      render('team')
-      return inventory()
-    }
+    if (member) return inventory()
     return render('team')
   }
   if (v === 'maintenance') {
@@ -783,10 +892,6 @@ async function go(v) {
     notice('Se retiraron ' + r.cleaned + ' fotos sin uso y ' + r.expired + ' registros temporales.')
     return
   }
-  if (v === 'admin') {
-    location.assign('/admin')
-    return
-  }
   if (v === 'inventory' || v === 'more') {
     if (location.search && location.pathname === '/asesores') history.replaceState(null, '', '/asesores')
     return inventory(v === 'more')
@@ -797,6 +902,7 @@ async function go(v) {
   }
   if (v === 'done' && state === 'extra') cur = extraTarget
   if (v === 'new') {
+    homeFilter = null
     cur = draft()
     active = -1
     return render('property')
@@ -828,6 +934,7 @@ async function go(v) {
 }
 function redrawPhotos() {
   const y = window.scrollY
+  cur.expandChecks = $('optionalChecks')?.open
   render(state, false)
   window.scrollTo(0, y)
   document.querySelector('[data-go="files"],[data-rm]')?.focus({ preventScroll: true })
@@ -928,20 +1035,25 @@ document.addEventListener('change', (e) => {
   })
 })
 function fit() {
+  if (!$('art')) return
   let sm = matchMedia('(max-width:820px)').matches
   $('art').setAttribute('viewBox', sm ? '0 241 600 440' : '0 0 600 720')
   $('art').setAttribute('preserveAspectRatio', 'none')
 }
 window.addEventListener('resize', fit)
-fit()
-render('home', false)
 const path = location.pathname.replace(/\/$/, '')
-if (local && path === '/privacidad-local') {
+if (local && path === '/privacidad') {
+  layout('privacy')
   $('page').innerHTML = heading(
-    'Entorno de pruebas',
-    'Usa solo información ficticia. Los datos se quedan en los emuladores de esta computadora y se eliminan al apagarlos.',
+    'Uso de tus datos',
+    'Los datos de contacto, preferencias y fotos se guardan solo en este equipo y se eliminan al detener el servicio. No se envían mensajes. Evita incluir documentos o datos personales reales.',
   )
 } else {
   const entry = { '/comprar': 'buy', '/vender': 'sell', '/asesores': 'team' }[path]
+  if (entry === 'team') {
+    layout('team')
+    $('page').innerHTML = '<p role="status">Verificando acceso…</p><div id="notice" role="alert"></div>'
+  }
   if (entry) perform(() => go(entry))
+  else render('home', false)
 }
