@@ -111,6 +111,9 @@ export function SellerLeadsPage() {
           </div>
         </div>
         <div className="flex items-center gap-3">
+          <a className="text-sm font-semibold text-teal-800" href="/equipo?tipo=sell">
+            Seguimiento
+          </a>
           <AdminMenu />
         </div>
       </div>
@@ -220,7 +223,8 @@ export function SellerLeadsPage() {
                       </td>
                       <td className="px-4 py-3 text-gray-500 text-xs">{lead.urgencia ?? '—'}</td>
                       <td className="px-4 py-3">
-                        <RedFlagsCell flags={lead.redFlags} />
+                        <span className="text-xs">{String(lead.reviewState || 'Por revisar')}</span>
+                        {lead.redFlags.length > 0 && <RedFlagsCell flags={lead.redFlags} />}
                       </td>
                       <td className="px-4 py-3">
                         <span

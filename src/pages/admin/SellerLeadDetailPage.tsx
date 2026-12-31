@@ -5,7 +5,6 @@ import type { SellerLeadEditable } from '@/lib/sellerEdit'
 import { useEffect, useState, useCallback } from 'react'
 import { useParams, useNavigate } from 'react-router'
 import type { RedFlag } from '@/types/sellerLead'
-import { calcularRedFlags } from '@/lib/redFlags'
 import { MUNICIPIOS_MTY } from '@/lib/municipios'
 import { ConfirmDeleteModal } from '@/components/admin/ConfirmDeleteModal'
 import { MultiPhotoPicker } from '@/components/form/MultiPhotoPicker'
@@ -416,8 +415,8 @@ export function SellerLeadDetailPage() {
     try {
       const patch: Partial<SellerLeadEditable> = {
         ...editData,
-        redFlags: calcularRedFlags({ ...lead, ...editData }),
       }
+      delete patch.redFlags
       delete patch.fotoPaths
       const images: string[] = []
       setUploadingPhotos(!!pendingFiles.length)
@@ -557,6 +556,9 @@ export function SellerLeadDetailPage() {
         {/* Status */}
         {!editing && (
           <Section title="Status del lead">
+            <a className="font-semibold text-teal-800" href={'/equipo?tipo=sell&id=' + id}>
+              Asignar y dar seguimiento →
+            </a>
             <div className="flex flex-wrap gap-2">
               {STATUS_OPTIONS.map((s) => (
                 <button

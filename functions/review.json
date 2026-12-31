@@ -1,0 +1,83 @@
+{
+  "checks": {
+    "tieneEscrituras": [
+      "Escrituras",
+      {
+        "propias": "A nombre del propietario",
+        "otro_nombre": "A nombre de otra persona",
+        "no_tiene": "Sin escrituras"
+      }
+    ],
+    "ocupacion": [
+      "Ocupación",
+      {
+        "habitada": "Habitada por el dueño",
+        "desocupada": "Desocupada",
+        "rentada": "Rentada",
+        "invadida": "Invadida"
+      }
+    ],
+    "predialAlCorriente": [
+      "Predial",
+      {
+        "si": "Al corriente",
+        "no": "Con adeudo",
+        "no_se": "Sin confirmar"
+      }
+    ],
+    "situacionCredito": [
+      "Crédito o hipoteca",
+      {
+        "libre": "Libre de crédito",
+        "infonavit_activo": "Infonavit activo",
+        "banco": "Hipoteca bancaria",
+        "infonavit_pagado": "Infonavit pagado",
+        "no_se": "Sin confirmar"
+      }
+    ],
+    "condicionFisica": [
+      "Estado físico",
+      {
+        "buena": "Bueno",
+        "regular": "Regular",
+        "deteriorada": "Deteriorado"
+      }
+    ],
+    "luzEstado": [
+      "Luz",
+      {
+        "activo": "Activa",
+        "adeudo": "Con adeudo",
+        "inactivo": "Inactiva"
+      }
+    ],
+    "aguaEstado": [
+      "Agua",
+      {
+        "activo": "Activa",
+        "adeudo": "Con adeudo",
+        "inactivo": "Inactiva"
+      }
+    ]
+  },
+  "required": ["tieneEscrituras", "ocupacion", "predialAlCorriente", "situacionCredito"],
+  "labels": {
+    "propiedad_deteriorada": "Deterioro físico",
+    "propiedad_invadida": "Ocupación irregular",
+    "inquilinos_presentes": "Tiene inquilinos",
+    "cfe_inactivo": "Luz inactiva",
+    "servicios_con_adeudo": "Servicios pendientes",
+    "predial_insoluto": "Adeudo de predial",
+    "estado_civil_divorciado": "Revisar situación patrimonial",
+    "escrituras_otro_nombre": "Escrituras a otro nombre",
+    "sin_escrituras": "Sin escrituras",
+    "multiple_duenos": "Varios titulares",
+    "duenos_no_disponibles": "Titular no disponible",
+    "intestado": "Titular fallecido",
+    "hipoteca_activa": "Crédito activo",
+    "cesion_infonavit_interes": "Interés en cesión",
+    "cancelacion_infonavit_pendiente": "Cancelación pendiente",
+    "cuotas_condominio_adeudo": "Adeudo de mantenimiento"
+  },
+  "stages": ["Por revisar", "Contactado", "Visita agendada", "En negociación", "Cerrado", "Descartado"]
+}

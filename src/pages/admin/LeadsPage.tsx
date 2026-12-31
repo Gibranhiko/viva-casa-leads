@@ -87,6 +87,9 @@ export function LeadsPage() {
           </div>
         </div>
         <div className="flex items-center gap-3">
+          <a className="text-sm font-semibold text-teal-800" href="/equipo?tipo=buy">
+            Seguimiento
+          </a>
           <AdminMenu />
         </div>
       </div>

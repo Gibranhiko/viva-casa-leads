@@ -1,3 +1,4 @@
+import rules from '../../functions/review.json'
 import './portal.css'
 import { api, session, login, verify, logout, privacy, local } from '../lib/api'
 import { compress } from '../lib/photos'
@@ -62,6 +63,10 @@ const towns = [
   ways = ['Infonavit', 'Banco', 'Contado', 'Otro'],
   num = ['1', '2', '3', '4+']
 const draft = () => ({
+  street: '',
+  number: '',
+  unit: '',
+  ...Object.fromEntries(Object.keys(rules.checks).map((k) => [k, ''])),
   town: '',
   other: '',
   col: '',
@@ -216,6 +221,7 @@ function client() {
         ? chips('pay', '¿Cómo comprarías?', ways.concat('Aún no sé')) +
           chips('rooms', 'Recámaras mínimas', num)
         : photoRow() +
+          reviewFields(true) +
           (cur.type === 'Casa' || cur.type === 'Departamento' ? chips('rooms', 'Recámaras', num) : '')) +
       next('Guardar detalles') +
       btn('done', 'Omitir', 'textbtn block')
@@ -238,9 +244,91 @@ function client() {
 function card(d, i) {
   return btn(
     'show' + i,
-    `<span class="tile mint">${ic('House')}</span><span>${esc(zone(d) || 'Sin ubicación')}<small>${price(d)}</small><small>${d.live ? 'Disponible' : d.paused ? 'En pausa' : 'Borrador'}</small></span><span class="last">${ic('ChevronRight')}</span>`,
+    `<span class="tile mint">${ic('House')}</span><span>${esc(zone(d) || 'Sin ubicación')}<small>${price(d)}</small><small>${member.role === 'admin' ? esc(d.ownerName || d.owner) + ' · ' : ''}${d.attention ? 'Seguimiento pendiente · ' : ''}${esc(d.reviewState || 'Por revisar')}</small><small>${d.live ? 'Disponible' : d.paused ? 'En pausa' : 'Borrador'}</small></span><span class="last">${ic('ChevronRight')}</span>`,
     'listing',
   )
+}
+function reviewFields(publicForm = false) {
+  return (
+    (publicForm
+      ? '<fieldset class="checklist"><legend>Sobre tu propiedad</legend><p class="hint">Responde lo que sepas. Puedes dejar preguntas pendientes y revisarlas con tu asesor.</p>'
+      : '<fieldset class="checklist"><legend>Revisión de la casa</legend><p class="hint">Para activar, confirma los primeros cuatro puntos. Si falta información, guarda un borrador.</p>') +
+    Object.entries(rules.checks)
+      .filter(([k]) => !publicForm || rules.required.includes(k))
+      .map(
+        ([k, [title, opts]]) =>
+          '<div class="field"><label for="' +
+          k +
+          '">' +
+          title +
+          (rules.required.includes(k) ? '' : ' (opcional)') +
+          '</label><select id="' +
+          k +
+          '" name="' +
+          k +
+          '"><option value="">Por revisar</option>' +
+          Object.entries(opts)
+            .map(
+              ([v, name]) =>
+                '<option value="' +
+                v +
+                '" ' +
+                (cur[k] === v ? 'selected' : '') +
+                '>' +
+                name +
+                '</option>',
+            )
+            .join('') +
+          '</select>' +
+          err(k) +
+          '</div>',
+      )
+      .join('') +
+    '</fieldset>'
+  )
+}
+let routed = false
+async function openTeamRoute() {
+  if (routed) return
+  routed = true
+  const params = new URLSearchParams(location.search)
+  const home = params.get('casa'),
+    seller = params.get('vendedor')
+  if (home) return view(home)
+  if (!seller) return
+  const row = await api('task', { id: seller, kind: 'sell' })
+  if (row.propertyId) {
+    if (row.canEditHome) return view(row.propertyId)
+    return notice('La propiedad ya está vinculada. Consulta a administración.')
+  }
+  const locationName = row.town || row.municipio || ''
+  cur = {
+    ...draft(),
+    sellerId: seller,
+    town: towns.includes(locationName) ? locationName : 'Otro municipio',
+    other: locationName,
+    col: row.fraccionamiento || '',
+    street: row.street || row.calle || '',
+    number: row.number || '',
+    unit: row.unit || '',
+    type: types.includes(row.tipoPropiedad) ? row.tipoPropiedad : 'Casa',
+    rooms: row.recamaras || '',
+    baths: row.banos || '',
+    price: row.precioPedido || '',
+    ref: 'Venta ' + seller.slice(0, 7).toUpperCase(),
+    ...Object.fromEntries(Object.keys(rules.checks).map((k) => [k, row[k] || ''])),
+  }
+  if (row.fotoPaths?.length) {
+    try {
+      cur.photos = (await api('pictures', { kind: 'sell', id: seller })).map((p) => p.src)
+    } catch {
+      cur.photos = []
+    }
+  }
+  active = -1
+  render('property')
+  if (row.fotoPaths?.length && !cur.photos.length)
+    notice('No se recuperaron las fotos. La ficha original se conserva.')
 }
 function team() {
   if (state === 'team')
@@ -280,8 +368,11 @@ function team() {
           homes.filter((h) => h.live).length +
           ' disponibles',
       ) +
+      '<div class="teamlinks"><a href="/equipo?tipo=buy">Compradores</a><a href="/equipo?tipo=sell">Propietarios</a>' +
+      (member.role === 'admin' ? '<a href="/equipo?tipo=duplicados">Duplicados</a>' : '') +
+      '</div>' +
       (member.role === 'admin'
-        ? btn('admin', 'Ver compradores y vendedores', 'secondary') +
+        ? btn('admin', 'Panel administrativo', 'textbtn') +
           btn('maintenance', 'Depurar temporales vencidos', 'textbtn')
         : '') +
       btn('new', ic('Plus') + ' Registrar propiedad') +
@@ -297,7 +388,13 @@ function team() {
       step(1, 'inventory', 'Ficha') +
       heading(active < 0 ? 'Registrar propiedad' : 'Editar propiedad') +
       sim() +
+      (cur.sellerId ? '<p class="hint">Captación vinculada a una solicitud de venta.</p>' : '') +
       area() +
+      field('street', 'Calle', 'maxlength="80" placeholder="Sin número"') +
+      '<div class="numberfields">' +
+      field('number', 'Exterior', 'maxlength="16"') +
+      field('unit', 'Interior (si aplica)', 'maxlength="20"') +
+      '</div>' +
       chips('type', 'Tipo de propiedad', types) +
       amount() +
       next() +
@@ -318,6 +415,7 @@ function team() {
         'Referencia del propietario o aliado',
         'placeholder="Ej. Cliente VC-14" maxlength="65"',
       ) +
+      reviewFields() +
       photoRow() +
       ck(
         'verified',
@@ -345,14 +443,43 @@ function team() {
           .join(' · '),
       ),
     ) +
-    sim() +
+    '<p class="hint">Captó ' +
+    esc(d.ownerName || d.owner) +
+    ' · ' +
+    esc(d.street) +
+    ' ' +
+    esc(d.number) +
+    ' ' +
+    esc(d.unit) +
+    '</p><p class="accent">' +
+    esc(d.reviewState || 'Por revisar') +
+    '</p>' +
+    (d.redFlags || []).map((k) => '<p class="warnline">' + esc(rules.labels[k] || k) + '</p>').join('') +
+    (member.role === 'admin'
+      ? [d.sellerId, ...(d.relatedSellers || [])]
+          .filter(Boolean)
+          .map(
+            (id) =>
+              '<a class="textbtn" href="/equipo?tipo=sell&id=' +
+              encodeURIComponent(id) +
+              '">Ver propietario vinculado</a>',
+          )
+          .join('')
+      : '') +
     `<p class="hint">${esc(d.payment.join(' · '))} ${d.ref ? ' · ' + esc(d.ref) : ''}</p>
  <div class="photoRow">${d.photos.map((p, i) => (d.previews[p] ? `<div class="photo"><img src="${esc(d.previews[p])}" alt="Foto ${i + 1}"></div>` : '')).join('')}</div>
  ${d.photos.length > Object.keys(d.previews).length ? '<p>Hay fotos sin vista previa. Se conservan al editar.</p>' : ''}
  <div class="box"><h3>${d.live ? (found.length === 1 ? '1 búsqueda compatible' : found.length + ' búsquedas compatibles') : 'Cruces en pausa'}</h3>
  <p>${!d.live ? 'Verifica y activa para buscar coincidencias.' : d.type !== 'Casa' ? 'Por ahora se cruzan únicamente casas.' : found.length ? 'El equipo debe confirmar las condiciones antes de proponer una visita.' : 'Aún no hay búsquedas que coincidan.'}</p>
  ${d.partial ? '<p>Resultado parcial entre las primeras 40 búsquedas por presupuesto.</p>' : ''}
- ${member.role === 'admin' ? found.map((id, i) => `<a class="textbtn" href="/admin/leads/${encodeURIComponent(id)}">Revisar compra ${i + 1}</a>`).join('') : ''}</div>` +
+ ${member.role === 'admin' ? found.map((id, i) => `<a class="textbtn" href="/equipo?tipo=buy&id=${encodeURIComponent(id)}">Revisar compra ${i + 1}</a>`).join('') : ''}</div>` +
+    (d.attention
+      ? member.role === 'admin'
+        ? btn('attention', 'Marcar solicitud atendida', 'secondary')
+        : '<p>Seguimiento solicitado al admin</p>'
+      : member.role !== 'admin' && found.length
+        ? btn('attention', 'Solicitar seguimiento al admin', 'secondary')
+        : '') +
     btn('edit', ic('Pencil') + ' ' + (d.live ? 'Editar ficha' : 'Completar y activar')) +
     (d.live ? btn('pause', 'Pausar propiedad', 'secondary') : '') +
     btn('inventory', 'Ver mis propiedades', 'textbtn block')
@@ -410,7 +537,9 @@ function checkFields(fields) {
   return true
 }
 function unpack(h) {
-  const expired = h.live && h.confirmedAt < Date.now() - 7 * 86400000
+  const expired =
+    h.live &&
+    (!h.verified || !(h.addressKey || h.hasAddress) || h.confirmedAt < Date.now() - 7 * 86400000)
   const custom = h.town && !towns.includes(h.town)
   return {
     ...draft(),
@@ -430,6 +559,7 @@ async function inventory(more = false) {
   cur = {}
   active = -1
   render('inventory')
+  await openTeamRoute()
 }
 async function view(id) {
   const h = unpack(await api('home', { id }))
@@ -454,6 +584,10 @@ async function save(live) {
   const data = {
     values: {
       town: town(cur),
+      street: cur.street,
+      number: cur.number,
+      unit: cur.unit,
+      ...Object.fromEntries(Object.keys(rules.checks).map((k) => [k, cur[k] || ''])),
       type,
       col,
       rooms,
@@ -467,7 +601,14 @@ async function save(live) {
     },
   }
   if (cur.id) Object.assign(data, { id: cur.id, version: cur.version })
-  const { id } = await api('save', data)
+  if (cur.sellerId) data.sellerId = cur.sellerId
+  const { id, duplicate } = await api('save', data)
+  if (duplicate)
+    return notice(
+      'Ya existe una propiedad en esa dirección. Guardamos el reporte para que administración revise la captación. Verifica el interior si es otra unidad.',
+    )
+  if (location.pathname === '/asesores')
+    history.replaceState(null, '', '/asesores?casa=' + encodeURIComponent(id))
   try {
     await view(id)
   } catch {
@@ -510,6 +651,17 @@ async function proceed() {
           'Escribe el municipio.',
         ],
         ['col', role === 'buy' || cur.col.trim().length >= 2, 'Escribe la colonia.'],
+        [
+          'street',
+          role !== 'agent' || cur.street?.trim().length >= 2,
+          'Agrega la calle para comprobar duplicados.',
+        ],
+        ['number', role !== 'agent' || /\d/.test(cur.number), 'Escribe el número exterior.'],
+        [
+          'unit',
+          role !== 'agent' || cur.type !== 'Departamento' || cur.unit?.trim(),
+          'Indica el departamento o interior.',
+        ],
         ['type', role === 'buy' || cur.type, 'Elige el tipo de propiedad.'],
         [
           'price',
@@ -547,7 +699,9 @@ async function proceed() {
       token,
       values: {
         rooms: cur.rooms,
-        ...(role === 'sell' ? { photos: cur.photos } : { pay: cur.pay || '' }),
+        ...(role === 'sell'
+          ? { photos: cur.photos, ...Object.fromEntries(rules.required.map((k) => [k, cur[k] || ''])) }
+          : { pay: cur.pay || '' }),
       },
     })
     cur.extraDone = true
@@ -561,6 +715,11 @@ async function proceed() {
         ['baths', !req || cur.baths, 'Selecciona los baños.'],
         ['payment', cur.payment.length, 'Indica al menos una forma de pago.'],
         ['ref', cur.ref.trim().length >= 2, 'Escribe una referencia para identificar la captación.'],
+        ...rules.required.map((k) => [
+          k,
+          cur[k] && cur[k] !== 'no_se',
+          'Confirma este punto o guarda un borrador.',
+        ]),
         ['verified', cur.verified, 'Verifica estos datos o guarda un borrador.'],
       ])
     )
@@ -574,6 +733,7 @@ async function go(v) {
 
   if (v === 'home') {
     if (state === 'code' || member) await logout()
+    if (location.pathname !== '/') history.replaceState(null, '', '/')
     member = null
     challenge = ''
     cur = {}
@@ -627,7 +787,10 @@ async function go(v) {
     location.assign('/admin')
     return
   }
-  if (v === 'inventory' || v === 'more') return inventory(v === 'more')
+  if (v === 'inventory' || v === 'more') {
+    if (location.search && location.pathname === '/asesores') history.replaceState(null, '', '/asesores')
+    return inventory(v === 'more')
+  }
   if (v === 'extra') {
     extraTarget = cur
     cur = { ...cur, photos: [...cur.photos] }
@@ -645,6 +808,11 @@ async function go(v) {
   }
   if (v.startsWith('show')) {
     return view(homes[Number(v.slice(4))].id)
+  }
+  if (v === 'attention') {
+    const { id } = homes[active]
+    await api('attention', { id })
+    return view(id)
   }
   if (v === 'pause') {
     const { id, version } = homes[active]

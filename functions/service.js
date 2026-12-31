@@ -1,3 +1,5 @@
+import { screening } from './review.js'
+import { caseActions, workflow, reserveAddress, pauseLinked, canWork } from './workflow.js'
 import { reconcile } from './maintenance.js'
 import { randomUUID } from 'node:crypto'
 import { FieldValue } from 'firebase-admin/firestore'
@@ -12,6 +14,7 @@ import {
   extras,
   cleanHome,
   publicLead,
+  zoneKey,
   adminPatch,
   staffRole,
   match,
@@ -27,6 +30,7 @@ const adminActions = ['contacts', 'contact', 'update', 'archive', 'export', 'mai
 const actions = [
   ...publicActions,
   ...adminActions,
+  ...caseActions,
   'session',
   'enroll',
   'homes',
@@ -133,6 +137,15 @@ export function createService(db, bucket, clock = Date.now, localAuth = false) {
       confirmedAt: ms,
     })
   }
+  function homeView(data, who) {
+    if (who.role === 'admin') return data
+    const safe = { ...data }
+    delete safe.addressKey
+    delete safe.sellerId
+    delete safe.relatedSellers
+    delete safe.updatedBy
+    return { ...safe, hasAddress: !!data.addressKey }
+  }
   async function page(q, cursor, collection, who) {
     if (cursor) {
       const last = await collection.doc(ID(cursor)).get()
@@ -144,7 +157,11 @@ export function createService(db, bucket, clock = Date.now, localAuth = false) {
     return {
       rows: rows.map((x) => {
         const d = x.data()
-        return { ...publicLead(d), id: x.id, createdAt: d.createdAt?.toMillis?.() || 0 }
+        return {
+          ...(who ? homeView(d, who) : publicLead(d)),
+          id: x.id,
+          createdAt: d.createdAt?.toMillis?.() || 0,
+        }
       }),
       next: rows.length === 25 ? rows.at(-1).id : null,
     }
@@ -200,16 +217,29 @@ export function createService(db, bucket, clock = Date.now, localAuth = false) {
             confirmedAt: now,
             consentedAt: stamp(),
           }
+          if (d.kind === 'sell') {
+            const fingerprint = db
+              .collection('sellerIntakeKeys')
+              .doc(hash([data.whatsapp, data.municipio, zoneKey(data.fraccionamiento)].join('|')))
+            const prior = await t.get(fingerprint)
+            doc.possibleRepeat = prior.exists
+            t.set(fingerprint, { at: stamp() })
+          }
           t.create(ref, doc)
           if (d.kind === 'buy') forMatch(t, ref, doc, now)
         } else {
-          if (!prev || prev.archived || prev.extraDone || prev.updatedBy)
+          if (!prev || prev.archived || prev.extraDone || prev.updatedBy || prev.propertyId)
             fail('failed-precondition', 'La solicitud ya fue procesada.')
           if (media) {
             finish(t, ref, media, [], now)
             data.fotoPaths = media.paths
           }
-          t.update(ref, { ...data, extraDone: true, updatedAt: stamp() })
+          t.update(ref, {
+            ...data,
+            extraDone: true,
+            revision: FieldValue.increment(1),
+            updatedAt: stamp(),
+          })
           if (d.kind === 'buy') forMatch(t, ref, { ...prev, ...data }, prev.confirmedAt)
         }
         return { ok: true }
@@ -225,11 +255,16 @@ export function createService(db, bucket, clock = Date.now, localAuth = false) {
     await reserve(db, now, [
       [
         'work-' + day,
-        ['homes', 'contacts', 'home'].includes(act) ? 50 : 5,
+        act === 'task'
+          ? 115
+          : ['homes', 'contacts', 'home', 'cases', 'duplicates', 'roster'].includes(act)
+            ? 55
+            : 8,
         lower('MAX_WORK_UNITS_DAY', 18000),
       ],
       ['member-' + day + '-' + hash(who.uid), 1, lower('MAX_STAFF_ACTIONS_DAY', 350)],
     ])
+    if (caseActions.includes(act)) return workflow(db, who, d, now, forMatch)
     if (act === 'maintenance') {
       await reserve(db, now, [['maintenance-' + day, 1, 10]])
       await db.collection('activity').add({ actor: who.uid, action: act, at: stamp() })
@@ -248,13 +283,20 @@ export function createService(db, bucket, clock = Date.now, localAuth = false) {
         if (prev.version !== d.version) fail('aborted', 'Actualiza la ficha.')
       }
       const pics = await pictures(ref, d.values.photos || [], prev?.photos || [], now)
-      await db.runTransaction(async (t) => {
+      const result = await db.runTransaction(async (t) => {
         const current = (await t.get(ref)).data()
         if (d.id) own(who, current)
         if ((current?.version || 0) !== (d.version || 0))
           fail('aborted', 'La ficha cambió. Vuelve a abrirla.')
+        const link = await reserveAddress(db, t, ref, who, current, values, d)
+        if (link.duplicate) return { duplicate: true }
         const doc = {
           ...values,
+          ...link,
+          ownerName:
+            current?.owner === who.uid ? who.name : current?.ownerName || current?.owner || who.name,
+          attention: current?.attention || false,
+          townKey: townKey(values.town),
           owner: current?.owner || who.uid,
           createdAt: current?.createdAt || stamp(),
           confirmedAt: values.live ? now : 0,
@@ -267,7 +309,7 @@ export function createService(db, bucket, clock = Date.now, localAuth = false) {
         t.set(ref, doc)
         audit(db, t, who, values.live ? 'activate' : 'draft', ref.path)
       })
-      return { id: ref.id }
+      return result || { id: ref.id }
     }
     if (act === 'home' || act === 'pause') {
       const ref = homes.doc(ID(d.id))
@@ -291,7 +333,13 @@ export function createService(db, bucket, clock = Date.now, localAuth = false) {
       }
       const found = []
       let partial = false
-      if (h.live && h.type === 'Casa' && h.confirmedAt >= now - 7 * ageMs) {
+      if (
+        h.live &&
+        h.verified &&
+        h.addressKey &&
+        h.type === 'Casa' &&
+        h.confirmedAt >= now - 7 * ageMs
+      ) {
         const qs = await db
           .collection('requests')
           .where('town', '==', townKey(h.town))
@@ -302,14 +350,15 @@ export function createService(db, bucket, clock = Date.now, localAuth = false) {
         partial = qs.size === 40
         for (const q of qs.docs) if (match(h, q.data(), now)) found.push(isAdmin ? q.id : null)
       }
-      return { ...h, id: ref.id, found, partial }
+      return { ...homeView(h, who), id: ref.id, found, partial }
     }
     if (act === 'pictures') {
       const isHome = d.kind === 'home'
-      if (!isHome && !isAdmin) forbid()
+
       const ref = isHome ? homes.doc(ID(d.id)) : contactRef('sell', ID(d.id))
       const target = (await ref.get()).data()
       if (isHome) own(who, target)
+      else if (!canWork(who, target)) forbid()
       if (!target || target.archived) forbid()
       const paths = (isHome ? target.photos : target.fotoPaths) || []
       const folder = (isHome ? 'inventory/' : 'seller-photos/') + ref.id + '/'
@@ -367,6 +416,9 @@ export function createService(db, bucket, clock = Date.now, localAuth = false) {
             'situacionCredito',
             'urgencia',
             'redFlags',
+            'reviewState',
+            'assignedName',
+            'propertyId',
             'archived',
             'town',
             'pago',
@@ -393,6 +445,8 @@ export function createService(db, bucket, clock = Date.now, localAuth = false) {
     const old = await ref.get()
     if (!old.exists) fail('not-found', 'No encontrado.')
     if (old.data().archived && act !== 'archive') forbid()
+    if (sell && act === 'update') Object.assign(changes, screening({ ...old.data(), ...changes }))
+    if (!sell && changes.zonasInteres) changes.zonasInteres = changes.zonasInteres.map(townKey)
     const media =
       d.photos && sell && act === 'update'
         ? await pictures(ref, d.photos, old.data().fotoPaths || [], now)
@@ -400,11 +454,17 @@ export function createService(db, bucket, clock = Date.now, localAuth = false) {
     await db.runTransaction(async (t) => {
       const snap = await t.get(ref)
       if (!snap.updateTime?.isEqual(old.updateTime)) fail('aborted', 'La ficha cambió.')
+      if (sell) await pauseLinked(t, homes, snap.data(), changes, ref.id)
       if (media) {
         changes.fotoPaths = media.paths
         finish(t, ref, media, old.data().fotoPaths || [], now)
       }
-      t.update(ref, { ...changes, updatedAt: stamp(), updatedBy: who.uid })
+      t.update(ref, {
+        ...changes,
+        revision: FieldValue.increment(1),
+        updatedAt: stamp(),
+        updatedBy: who.uid,
+      })
       if (!sell) forMatch(t, ref, { ...snap.data(), ...changes }, snap.data().confirmedAt || 0)
       audit(db, t, who, act, ref.path)
     })

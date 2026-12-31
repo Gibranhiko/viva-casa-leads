@@ -28,6 +28,8 @@ for (const [uid, role] of [
     .doc('staff/' + uid)
     .set({ active: true, role, name: uid + ' local' })
 }
+const { loadFixtures } = await import('./fixtures.mjs')
+await loadFixtures(getFirestore(app))
 const server = await createServer({ mode: 'emulator' })
 await server.listen()
 server.printUrls()

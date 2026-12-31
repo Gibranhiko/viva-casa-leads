@@ -29,6 +29,13 @@ const buyer = {
   tel: '8100000000',
 }
 const house = {
+  street: 'Calle Roble',
+  number: '125',
+  unit: token().slice(0, 10),
+  tieneEscrituras: 'propias',
+  ocupacion: 'desocupada',
+  predialAlCorriente: 'si',
+  situacionCredito: 'libre',
   type: 'Casa',
   town: 'Juárez',
   col: 'Mirador',

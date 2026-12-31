@@ -1,3 +1,5 @@
+import rules from './review.json' with { type: 'json' }
+import { screening, critical, pending } from './review.js'
 import { createHash } from 'node:crypto'
 import { HttpsError } from 'firebase-functions/v2/https'
 import sharp from 'sharp'
@@ -74,6 +76,7 @@ export function intake(o) {
         precioPedido: price,
         tienePrecio: price !== null,
         redFlags: [],
+        reviewState: 'Por revisar',
         fotoPaths: [],
       }
     : {
@@ -87,12 +90,40 @@ export function intake(o) {
       }
 }
 export function extras(o, sell) {
-  exact(o, ['pay', 'rooms', 'photos'])
-  requireThat(sell ? !o.pay : !o.photos?.length)
+  exact(o, sell ? ['rooms', 'photos', ...rules.required] : ['pay', 'rooms'])
+  const answers = sell ? reviewFields(o) : {}
+  const risk = screening(answers)
   return {
     recamaras: choice(o.rooms || '', ['', ...count]),
-    ...(sell ? {} : { pago: choice(o.pay || '', ['', 'Aún no sé', ...payments]) }),
+    ...(sell
+      ? {
+          ...answers,
+          redFlags: risk.redFlags,
+          reviewState: critical(risk.redFlags) ? 'Bloqueada' : 'Por revisar',
+        }
+      : { pago: choice(o.pay || '', ['', 'Aún no sé', ...payments]) }),
   }
+}
+export const zoneKey = (s) => norm(s).replace(/[^a-z0-9]/g, '')
+export function addressKey(d) {
+  const street = zoneKey(
+    norm(d.street || '').replace(/^(calle|c\.|avenida|av\.?|privada|priv\.?)\s+/, ''),
+  )
+  const number = zoneKey(d.number || '').replace(/^0+(?=\d)/, '')
+  if (!(d.town && d.col && street && number)) return ''
+  return hash(JSON.stringify([townKey(d.town), zoneKey(d.col), street, number, zoneKey(d.unit || '')]))
+}
+export function reviewFields(o) {
+  return Object.fromEntries(
+    Object.entries(rules.checks).map(([k, [, opts]]) => {
+      const value = o[k] ?? ''
+      requireThat(
+        value === '' || (Object.hasOwn(opts, value) && typeof value === 'string'),
+        'Revisa ' + rules.checks[k][0],
+      )
+      return [k, value]
+    }),
+  )
 }
 export function cleanHome(o) {
   exact(o, [
@@ -107,6 +138,10 @@ export function cleanHome(o) {
     'live',
     'verified',
     'photos',
+    'street',
+    'number',
+    'unit',
+    ...Object.keys(rules.checks),
   ])
   const live = o.live === true,
     town = text(o.town, 65, live ? 2 : 0),
@@ -124,7 +159,35 @@ export function cleanHome(o) {
   requireThat(town || col || type || o.price)
   const rooms = house ? choice(o.rooms, live ? count : ['', ...count]) : '',
     baths = house ? choice(o.baths, live ? count : ['', ...count]) : ''
+  const address = {
+    street: text(o.street ?? '', 80, live ? 2 : 0),
+    number: text(o.number ?? '', 16, live ? 1 : 0),
+    unit: text(o.unit ?? '', 20),
+  }
+  const key = addressKey({ ...address, town, col })
+  const answers = reviewFields(o),
+    result = screening(answers)
+  if (live) {
+    requireThat(
+      key && /\d/.test(address.number),
+      'Indica la calle y el número exterior para verificar duplicados.',
+    )
+    requireThat(
+      type !== 'Departamento' || zoneKey(address.unit),
+      'Agrega el número interior del departamento.',
+    )
+    requireThat(!pending(answers).length, 'Completa las cuatro verificaciones o guarda un borrador.')
+    requireThat(
+      !critical(result.redFlags),
+      'Hay alertas de titularidad u ocupación. Guarda un borrador hasta aclararlas.',
+    )
+  }
   return {
+    ...address,
+    addressKey: key,
+    ...answers,
+    ...result,
+    verified: live,
     town,
     col,
     type,
@@ -140,12 +203,16 @@ export function cleanHome(o) {
 export function match(h, q, now) {
   return (
     h.live &&
+    h.verified === true &&
+    !!h.addressKey &&
+    !critical(h.redFlags || []) &&
+    !pending(h).length &&
     h.type === 'Casa' &&
     h.confirmedAt >= now - 7 * 86400000 &&
     q.confirmedAt >= now - 30 * 86400000 &&
     q.permission === true &&
     q.town === townKey(h.town) &&
-    (!q.col || norm(q.col) === norm(h.col)) &&
+    (!q.col || zoneKey(q.col) === zoneKey(h.col)) &&
     q.price >= h.price &&
     (!q.rooms || parseInt(q.rooms) <= parseInt(h.rooms)) &&
     (!q.pay || q.pay === 'Aún no sé' || h.payment.includes(q.pay))

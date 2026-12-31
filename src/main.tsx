@@ -1,4 +1,8 @@
 async function start() {
+  if (location.pathname === '/equipo') {
+    await import('./team')
+    return
+  }
   if (/^\/admin(?:\/|$)/.test(location.pathname)) {
     const { session } = await import('./lib/api')
     const member = await session().catch(() => null)

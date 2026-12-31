@@ -411,6 +411,9 @@ export function LeadDetailPage() {
         {/* Status */}
         {!editing && (
           <Section title="Status del lead">
+            <a className="font-semibold text-teal-800" href={'/equipo?tipo=buy&id=' + id}>
+              Asignar y dar seguimiento →
+            </a>
             <div className="flex flex-wrap gap-2">
               {STATUS_OPTIONS.map((s) => (
                 <button

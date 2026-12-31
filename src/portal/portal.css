@@ -996,3 +996,36 @@ dialog li {
 .listing {
   overflow-wrap: anywhere;
 }
+
+.teamlinks,
+.numberfields {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(120px, 1fr));
+  gap: 9px;
+}
+.teamlinks a {
+  background: #e5f1ed;
+  border-radius: 12px;
+  padding: 13px 4px;
+  font-weight: 650;
+  text-align: center;
+  text-decoration: none;
+  color: var(--sea);
+  font-size: 14px;
+}
+.teamlinks a:hover {
+  background: #d3e9df;
+}
+.checklist .field {
+  margin-top: 10px;
+}
+.warnline {
+  padding: 9px 12px;
+  color: #8f2a12;
+  background: #fff2e1;
+  border-radius: 9px;
+  font-size: 14px;
+}
+.form-view .box a {
+  display: block;
+}
