@@ -132,7 +132,7 @@ export function Join() {
                     />
                   </label>
                   <label>
-                    Correo de la invitación
+                    Tu correo electrónico
                     <input name="email" type="email" autoComplete="email" maxLength={254} required />
                   </label>
                   <label htmlFor="newPassword">Contraseña</label>

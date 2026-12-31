@@ -28,6 +28,11 @@ function pending(row, now) {
       'Este enlace ya se usó, venció o fue revocado. Pide una nueva invitación a Viva Casa.',
     )
 }
+// Preserve the recipient restriction on links issued before open invitations.
+function checkRecipient(row, email) {
+  if (row.recipient === 'open') return
+  requireThat(row.email === email, 'Usa el correo al que Viva Casa te invitó.')
+}
 export async function manageInvitation(db, who, d, clock) {
   if (who.role !== 'admin') forbid()
   const all = db.collection('staffInvitations')
@@ -45,7 +50,7 @@ export async function manageInvitation(db, who, d, clock) {
         const row = s.data()
         return {
           id: s.id,
-          email: row.email,
+          email: row.email || '',
           status: state(row, clock()),
           expiresAt: row.expiresAt,
           name: row.name || '',
@@ -67,24 +72,21 @@ export async function manageInvitation(db, who, d, clock) {
       return { ok: true }
     })
   }
-  exact(d, ['action', 'email'])
-  const email = emailAddress(d.email)
-  const index = db.collection('staffInvitationEmails').doc(hash(email))
+  exact(d, ['action'])
   const token = randomBytes(32).toString('hex'),
     ref = reference(db, token)
   return db.runTransaction(async (t) => {
-    const prior = (await t.get(index)).get('id')
-    const previous = prior ? (await t.get(all.doc(prior))).data() : null
     const now = clock(),
       expiresAt = now + lifetime
-    if (previous && state(previous, now) === 'pending')
-      fail('already-exists', 'Ese correo ya tiene una invitación. Revócala antes de crear otra.')
-    if (previous?.status === 'accepted')
-      fail('already-exists', 'El asesor ya se registró. Revisa su acceso en Usuarios.')
-    t.create(ref, { createdBy: who.uid, createdAt: now, expiresAt, email, status: 'pending' })
-    t.set(index, { id: ref.id })
+    t.create(ref, {
+      createdBy: who.uid,
+      createdAt: now,
+      expiresAt,
+      recipient: 'open',
+      status: 'pending',
+    })
     audit(t, db, who.uid, d.action, ref.path)
-    return { id: ref.id, token, expiresAt, email }
+    return { id: ref.id, token, expiresAt }
   })
 }
 
@@ -94,8 +96,7 @@ export async function useInvitation(db, auth, d, clock, localCode) {
     exact(d, ['action', 'token', 'email'])
     const row = (await ref.get()).data()
     pending(row, clock())
-    if (d.email !== undefined)
-      requireThat(emailAddress(d.email) === row.email, 'Usa el correo al que Viva Casa te invitó.')
+    if (d.email !== undefined) checkRecipient(row, emailAddress(d.email))
     return { expiresAt: row.expiresAt }
   }
   const u = auth?.token
@@ -107,7 +108,7 @@ export async function useInvitation(db, auth, d, clock, localCode) {
     if (!localCode || u.email_verified) forbid()
     const row = (await ref.get()).data()
     pending(row, clock())
-    if (row.email !== email) forbid()
+    checkRecipient(row, email)
     return localCode(email)
   }
   exact(d, ['action', 'token', 'name', 'phone'])
@@ -124,7 +125,7 @@ export async function useInvitation(db, auth, d, clock, localCode) {
     const row = inv.data(),
       now = clock()
     pending(row, now)
-    if (row.email !== email) forbid()
+    checkRecipient(row, email)
     if (user.exists)
       fail(
         'already-exists',
@@ -141,7 +142,7 @@ export async function useInvitation(db, auth, d, clock, localCode) {
       createdAt: now,
       invitedBy: row.createdBy,
     })
-    t.update(ref, { status: 'accepted', acceptedAt: now, uid, name })
+    t.update(ref, { status: 'accepted', acceptedAt: now, uid, name, email })
     audit(t, db, uid, d.action, ref.path)
     return { ok: true }
   })

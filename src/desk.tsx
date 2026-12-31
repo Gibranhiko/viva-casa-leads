@@ -610,7 +610,8 @@ type InvitationRow = {
   createdAt: number
   acceptedAt: number | null
 }
-type CreatedInvite = Pick<InvitationRow, 'id' | 'email' | 'expiresAt'> & { token: string }
+type CreatedInvite = Pick<InvitationRow, 'id' | 'expiresAt'> & { token: string }
+const inviteLabel = (id: string) => 'Invitación #' + id.slice(0, 8).toUpperCase()
 const dateTime = (ms: number) =>
   new Intl.DateTimeFormat('es-MX', {
     dateStyle: 'medium',
@@ -631,10 +632,12 @@ function Invitations() {
   const [show, expand] = useState(false)
   const link = fresh ? location.origin + '/invitacion#' + fresh.token : ''
   const message =
-    '🏠 ¡Te invitamos a la red de asesores de Viva Casa!\n\nComparte tus propiedades, encuentra compradores y colabora con otros asesores.\n\nCrea tu cuenta con el correo que le diste a Viva Casa. El enlace es personal y vence en 72 horas.\n' +
+    '🏠 ¡Te invitamos a la red de asesores de Viva Casa!\n\nComparte tus propiedades y encuentra compradores. Regístrate con tu correo y verifícalo para entrar.\n\n' +
+    (fresh ? inviteLabel(fresh.id) : '') +
+    ' · Un solo uso · 72 horas de vigencia\n' +
     link
   async function revoke(row: InvitationRow) {
-    if (!confirm('¿Revocar la invitación de ' + row.email + '? El enlace dejará de funcionar.')) return
+    if (!confirm('¿Revocar ' + inviteLabel(row.id) + '? El enlace dejará de funcionar.')) return
     wait(true)
     notify('')
     try {
@@ -657,11 +660,10 @@ function Invitations() {
         <form
           onSubmit={async (e) => {
             e.preventDefault()
-            const email = new FormData(e.currentTarget).get('email')
             wait(true)
             notify('')
             try {
-              setFresh(await api<CreatedInvite>('createInvitation', { email }))
+              setFresh(await api<CreatedInvite>('createInvitation'))
               refresh((v) => v + 1)
             } catch (e) {
               notify(error(e))
@@ -671,28 +673,17 @@ function Invitations() {
             }
           }}
         >
-          <label>
-            Correo del asesor
-            <input
-              name="email"
-              type="email"
-              placeholder="nombre@correo.com"
-              autoComplete="off"
-              maxLength={254}
-              required
-            />
-          </label>
-          <p>Solo ese correo podrá usar el enlace. Vence en 72 horas.</p>
+          <p>El asesor registra y verifica su correo. Cada enlace sirve una vez y vence en 72 horas.</p>
           <button disabled={busy}>
-            {busy ? 'Un momento…' : 'Crear invitación'} <ArrowRight />
+            {busy ? 'Generando…' : 'Generar enlace'} <ArrowRight />
           </button>
         </form>
       ) : (
         <>
-          <strong>{fresh.email}</strong>
+          <strong>{inviteLabel(fresh.id)}</strong>
           <p>
-            Vence el {dateTime(fresh.expiresAt)}. Copia o comparte el enlace ahora. Por seguridad, se
-            muestra una sola vez.
+            Vence el {dateTime(fresh.expiresAt)}. Compártelo ahora en un chat privado. La primera persona
+            que complete el registro obtiene el acceso.
           </p>
           <div className="actions">
             <a
@@ -755,8 +746,9 @@ function Invitations() {
                 >
                   {inviteStates[r.status]}
                 </span>
-                <strong>{r.name || r.email}</strong>
-                {r.name && <p>{r.email}</p>}
+                <strong>{r.name || inviteLabel(r.id)}</strong>
+                {r.email && <p>{r.email}</p>}
+                {r.name && <p>{inviteLabel(r.id)}</p>}
                 <p>
                   {r.status === 'accepted' && r.acceptedAt
                     ? 'Alta ' + dateTime(r.acceptedAt)
