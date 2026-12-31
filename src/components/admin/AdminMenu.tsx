@@ -35,6 +35,9 @@ export function AdminMenu() {
           <a className="block px-4 py-3" href="/asesores">
             Inventario
           </a>
+          <a className="block px-4 py-3" href="/equipo?tipo=usuarios">
+            Usuarios e invitaciones
+          </a>
           <button
             onClick={async () => {
               await logout()

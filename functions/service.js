@@ -1,3 +1,4 @@
+import { inviteAdmin, invitePublic, manageInvitation, useInvitation } from './invitations.js'
 import { desk, deskCosts } from './desk.js'
 import { civil } from './policy.js'
 import { screening } from './review.js'
@@ -29,9 +30,19 @@ import {
 } from './policy.js'
 
 const publicActions = ['register', 'extra']
-const adminActions = ['contacts', 'contact', 'update', 'archive', 'export', 'maintenance']
+const adminActions = [
+  ...inviteAdmin,
+  'contacts',
+  'contact',
+  'update',
+  'archive',
+  'export',
+  'maintenance',
+]
 const actions = [
   ...publicActions,
+  ...invitePublic,
+  'localInviteCode',
   ...Object.keys(deskCosts),
   ...adminActions,
   ...caseActions,
@@ -70,7 +81,7 @@ async function reserve(db, now, items) {
     )
   })
 }
-export function createService(db, bucket, clock = Date.now, localAuth = false) {
+export function createService(db, bucket, clock = Date.now, localAuth = false, localCode = null) {
   const homes = db.collection('properties')
   const mediaJobs = db.collection('mediaJobs')
   const contactRef = (kind, id) => db.collection(kind === 'buy' ? 'leads' : 'seller-leads').doc(id)
@@ -180,6 +191,16 @@ export function createService(db, bucket, clock = Date.now, localAuth = false) {
     const day = new Date(now).toISOString().slice(0, 10),
       month = day.slice(0, 7)
     const ip = req.rawRequest?.ip || 'unknown'
+    if (invitePublic.includes(act) || act === 'localInviteCode') {
+      if (act === 'localInviteCode' && (!localAuth || !localCode)) forbid()
+      gate('invitation:' + ip, 30, now)
+      gate('invitations', 90, now)
+      await reserve(db, now, [
+        ['invitation-' + day, 1, lower('MAX_INVITE_ACTIONS_DAY', 500)],
+        ['invitation-ip-' + day + '-' + hash(ip), 1, 100],
+      ])
+      return useInvitation(db, req.auth, d, clock, localAuth ? localCode : null)
+    }
     const pub = publicActions.includes(act)
     if (pub) {
       if (process.env.PAUSE_INTAKE === 'true')
@@ -290,15 +311,23 @@ export function createService(db, bucket, clock = Date.now, localAuth = false) {
         deskCosts[act] ||
           (['task', 'introduce', 'follow'].includes(act)
             ? 115
-            : ['homes', 'contacts', 'home', 'cases', 'duplicates', 'roster', 'introductions'].includes(
-                  act,
-                )
+            : [
+                  'listInvitations',
+                  'homes',
+                  'contacts',
+                  'home',
+                  'cases',
+                  'duplicates',
+                  'roster',
+                  'introductions',
+                ].includes(act)
               ? 55
               : 8),
         lower('MAX_WORK_UNITS_DAY', 18000),
       ],
       ['member-' + day + '-' + hash(who.uid), 1, lower('MAX_STAFF_ACTIONS_DAY', 350)],
     ])
+    if (inviteAdmin.includes(act)) return manageInvitation(db, who, d, clock)
     if (Object.hasOwn(deskCosts, act)) return desk(db, who, d, now)
     if (act === 'newBuyer') {
       requireThat(d.kind === 'buy')

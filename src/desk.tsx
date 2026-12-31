@@ -1,5 +1,5 @@
 import { useState, useEffect, type ReactNode } from 'react'
-import { ArrowRight, ArrowLeft } from 'lucide-react'
+import { ArrowRight, ArrowLeft, UserPlus, Copy, MessageCircle } from 'lucide-react'
 import { api, local, type Member } from './lib/api'
 import lists from '../functions/requirements.json'
 import './desk.css'
@@ -601,6 +601,182 @@ function Matches({ admin }: { admin: boolean }) {
     </div>
   )
 }
+type InvitationRow = {
+  id: string
+  email: string
+  name: string
+  status: string
+  expiresAt: number
+  createdAt: number
+  acceptedAt: number | null
+}
+type CreatedInvite = Pick<InvitationRow, 'id' | 'email' | 'expiresAt'> & { token: string }
+const dateTime = (ms: number) =>
+  new Intl.DateTimeFormat('es-MX', {
+    dateStyle: 'medium',
+    timeStyle: 'short',
+    timeZone: 'America/Monterrey',
+  }).format(ms)
+const inviteStates: Labels = {
+  pending: 'Pendiente',
+  accepted: 'Aceptada',
+  revoked: 'Revocada',
+  expired: 'Vencida',
+}
+function Invitations() {
+  const [busy, wait] = useState(false),
+    [msg, notify] = useState(''),
+    [fresh, setFresh] = useState<CreatedInvite | null>(null),
+    [revision, refresh] = useState(0)
+  const [show, expand] = useState(false)
+  const link = fresh ? location.origin + '/invitacion#' + fresh.token : ''
+  const message =
+    '🏠 ¡Te invitamos a la red de asesores de Viva Casa!\n\nComparte tus propiedades, encuentra compradores y colabora con otros asesores.\n\nCrea tu cuenta con el correo que le diste a Viva Casa. El enlace es personal y vence en 72 horas.\n' +
+    link
+  async function revoke(row: InvitationRow) {
+    if (!confirm('¿Revocar la invitación de ' + row.email + '? El enlace dejará de funcionar.')) return
+    wait(true)
+    notify('')
+    try {
+      await api('revokeInvitation', { id: row.id })
+      if (fresh?.id === row.id) setFresh(null)
+      refresh((v) => v + 1)
+      notify('Invitación revocada.')
+    } catch (e) {
+      notify(error(e))
+    } finally {
+      wait(false)
+    }
+  }
+  return (
+    <section className="invites">
+      <h2>
+        <UserPlus /> Invitar asesor externo
+      </h2>
+      {!fresh ? (
+        <form
+          onSubmit={async (e) => {
+            e.preventDefault()
+            const email = new FormData(e.currentTarget).get('email')
+            wait(true)
+            notify('')
+            try {
+              setFresh(await api<CreatedInvite>('createInvitation', { email }))
+              refresh((v) => v + 1)
+            } catch (e) {
+              notify(error(e))
+              expand(true)
+            } finally {
+              wait(false)
+            }
+          }}
+        >
+          <label>
+            Correo del asesor
+            <input
+              name="email"
+              type="email"
+              placeholder="nombre@correo.com"
+              autoComplete="off"
+              maxLength={254}
+              required
+            />
+          </label>
+          <p>Solo ese correo podrá usar el enlace. Vence en 72 horas.</p>
+          <button disabled={busy}>
+            {busy ? 'Un momento…' : 'Crear invitación'} <ArrowRight />
+          </button>
+        </form>
+      ) : (
+        <>
+          <strong>{fresh.email}</strong>
+          <p>
+            Vence el {dateTime(fresh.expiresAt)}. Copia o comparte el enlace ahora. Por seguridad, se
+            muestra una sola vez.
+          </p>
+          <div className="actions">
+            <a
+              className="button"
+              href={'https://wa.me/?text=' + encodeURIComponent(message)}
+              target="_blank"
+              rel="noopener noreferrer"
+            >
+              <MessageCircle /> Compartir por WhatsApp
+            </a>
+            <button
+              className="secondary"
+              onClick={async () => {
+                try {
+                  await navigator.clipboard.writeText(link)
+                  notify('Enlace copiado.')
+                } catch {
+                  notify('Selecciona y copia el enlace de abajo.')
+                }
+              }}
+            >
+              <Copy /> Copiar enlace
+            </button>
+          </div>
+          <input
+            aria-label="Enlace de invitación"
+            readOnly
+            value={link}
+            onFocus={(e) => e.target.select()}
+          />
+          <div className="actions">
+            <a href={link} target="_blank" rel="noopener noreferrer">
+              Abrir registro <ArrowRight />
+            </a>
+            <button
+              className="link"
+              onClick={() => {
+                setFresh(null)
+                notify('')
+              }}
+            >
+              Invitar a otro
+            </button>
+          </div>
+        </>
+      )}
+      <Status msg={msg} />
+      <button className="link historyToggle" aria-expanded={show} onClick={() => expand((v) => !v)}>
+        {show ? 'Ocultar invitaciones' : 'Ver y revocar invitaciones'}
+      </button>
+      {show && (
+        <Paged<InvitationRow> key={revision} action="listInvitations" empty="Aún no hay invitaciones.">
+          {(r) => (
+            <div className="entry" key={r.id}>
+              <div>
+                <span
+                  className={
+                    'tag ' + (r.status === 'accepted' ? 'ok' : r.status === 'pending' ? 'warn' : '')
+                  }
+                >
+                  {inviteStates[r.status]}
+                </span>
+                <strong>{r.name || r.email}</strong>
+                {r.name && <p>{r.email}</p>}
+                <p>
+                  {r.status === 'accepted' && r.acceptedAt
+                    ? 'Alta ' + dateTime(r.acceptedAt)
+                    : r.status === 'pending'
+                      ? 'Vence ' + dateTime(r.expiresAt)
+                      : 'Creada el ' + dateTime(r.createdAt)}
+                </p>
+              </div>
+              {r.status === 'pending' && (
+                <button disabled={busy} className="secondary" onClick={() => revoke(r)}>
+                  Revocar
+                </button>
+              )}
+            </div>
+          )}
+        </Paged>
+      )}
+    </section>
+  )
+}
 function Users() {
   const [msg, notify] = useState(''),
     [busy, set] = useState(false)
@@ -608,10 +784,8 @@ function Users() {
   return (
     <div className="desk">
       <h1>Usuarios</h1>
-      <p>
-        Las altas y cambios de rol se gestionan con administración. Cada usuario recupera su contraseña
-        desde el acceso.
-      </p>
+      <Invitations />
+      <h2>Equipo</h2>
       <Status msg={msg} />
       <Paged<Member & { active: boolean }> action="users" empty="Sin usuarios.">
         {(r) => (

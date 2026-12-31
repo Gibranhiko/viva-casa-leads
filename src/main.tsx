@@ -1,4 +1,8 @@
 async function start() {
+  if (location.pathname === '/invitacion') {
+    await import('./join')
+    return
+  }
   if (location.pathname === '/equipo') {
     await import('./team')
     return

@@ -3,6 +3,9 @@ import { initializeAppCheck, ReCaptchaEnterpriseProvider } from 'firebase/app-ch
 import { getFunctions, httpsCallable, connectFunctionsEmulator } from 'firebase/functions'
 import {
   connectAuthEmulator,
+  createUserWithEmailAndPassword,
+  sendEmailVerification,
+  applyActionCode,
   initializeAuth,
   browserSessionPersistence,
   signInWithEmailAndPassword,
@@ -83,11 +86,7 @@ export async function login(email: string, password: string) {
       await api('session')
       return null
     }
-    await api('enroll')
-    const user = auth.currentUser!
-    if (multiFactor(user).enrolledFactors.length) throw Error()
-    secret = await TotpMultiFactorGenerator.generateSecret(await multiFactor(user).getSession())
-    return secret.secretKey
+    return await setupAuthenticator()
   } catch (e) {
     if ((e as MultiFactorError).code === 'auth/multi-factor-auth-required') {
       resolver = getMultiFactorResolver(auth, e as MultiFactorError)
@@ -126,4 +125,52 @@ export async function recover(email: string) {
     if (code !== 'auth/user-not-found' && code !== 'auth/user-disabled')
       throw Error('No pudimos procesar la solicitud. Revisa tu correo e intenta más tarde.')
   }
+}
+
+export async function setupAuthenticator() {
+  await api('enroll')
+  const user = client().auth.currentUser!
+  if (multiFactor(user).enrolledFactors.length) throw Error('Inicia sesión con tu autenticador.')
+  secret = await TotpMultiFactorGenerator.generateSecret(await multiFactor(user).getSession())
+  return secret.secretKey
+}
+export async function startInvitedAccount(email: string, password: string) {
+  const { auth } = client()
+  await auth.authStateReady()
+  await logout()
+  try {
+    await createUserWithEmailAndPassword(auth, email, password)
+  } catch (e) {
+    const code = (e as { code?: string }).code
+    if (code === 'auth/weak-password' || code === 'auth/password-does-not-meet-requirements')
+      throw Error('Elige una contraseña más segura con letras, números y símbolos.')
+    if (code !== 'auth/email-already-in-use') throw e
+    // A user can return to the original link after closing the verification screen.
+    try {
+      await signInWithEmailAndPassword(auth, email, password)
+    } catch {
+      throw Error(
+        'Si ya comenzaste, ingresa la misma contraseña o recupérala desde el acceso de asesores.',
+      )
+    }
+  }
+  return auth.currentUser!.emailVerified
+}
+export async function sendInviteVerification() {
+  const { auth } = client()
+  auth.languageCode = 'es'
+  await sendEmailVerification(auth.currentUser!)
+}
+export async function refreshInviteAccount(token: string) {
+  const { auth } = client()
+  const user = auth.currentUser
+  if (!user) throw Error('Vuelve a abrir tu invitación.')
+  await user.reload()
+  if (local && !user.emailVerified) {
+    const { code } = await api<{ code: string }>('localInviteCode', { token })
+    await applyActionCode(auth, code)
+    await user.reload()
+  }
+  if (!user.emailVerified) throw Error('Abre el enlace de tu correo y vuelve a intentarlo.')
+  await user.getIdToken(true)
 }

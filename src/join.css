@@ -1,0 +1,51 @@
+.joinPage {
+  max-width: 480px;
+  padding-top: clamp(16px, 5vh, 52px);
+  text-align: center;
+}
+.joinPage section {
+  text-align: left;
+  padding: clamp(16px, 5vw, 30px);
+  margin-bottom: 4px;
+}
+.joinPage h1 {
+  margin: 8px 0 12px;
+}
+.joinPage p {
+  margin-block: 12px;
+}
+.joinPage input {
+  font-size: 16px;
+}
+.joinPage label[for='newPassword'] {
+  margin-bottom: 0;
+}
+.newPassword {
+  position: relative;
+}
+.newPassword input {
+  padding-right: 52px;
+}
+.newPassword button {
+  position: absolute;
+  right: 0;
+  top: 0;
+}
+.joinPage .key {
+  background: #edf6ef;
+  color: var(--green);
+  padding: 12px;
+  border-radius: 10px;
+  font-family: monospace;
+}
+.joinPage .save {
+  margin-top: 5px;
+}
+@media (max-width: 540px) {
+  .joinPage label {
+    margin-bottom: 10px;
+  }
+  .joinPage p {
+    font-size: 14px;
+  }
+}

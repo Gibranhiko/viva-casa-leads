@@ -139,3 +139,40 @@
     grid-column: 1 / -1;
   }
 }
+
+.invites h2 {
+  display: flex;
+  gap: 9px;
+  align-items: center;
+}
+.invites strong {
+  display: block;
+  overflow-wrap: anywhere;
+  margin: 5px 0;
+}
+.invites .entry {
+  padding: 12px 0;
+  border: none;
+  border-top: 1px solid var(--line);
+  border-radius: 0;
+}
+.invites .historyToggle {
+  display: block;
+  margin-top: 12px;
+  padding-inline: 0;
+}
+.invites input[readonly] {
+  font-size: 14px;
+  margin-top: 10px;
+}
+.invites form p,
+.invites .entry p {
+  font-size: 14px;
+}
+@media (max-width: 540px) {
+  .invites form button,
+  .invites .actions .button,
+  .invites .actions .secondary {
+    width: 100%;
+  }
+}
