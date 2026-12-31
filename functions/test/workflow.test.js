@@ -137,11 +137,14 @@ test(
     await assert.rejects(call(other, 'task', buy))
     await call(admin, 'assign', { ...buy, uid: other, revision: 0 })
     const task = await call(other, 'task', buy)
-    const cross = task.options.find((h) => h.id === id)
-    assert.ok(cross && !cross.canOpen && !('street' in cross) && !('ref' in cross))
+    const cross = task.options.find((h) => !h.canOpen && h.price === house.price)
+    assert.ok(
+      cross && !cross.canOpen && !('street' in cross) && !('ref' in cross) && !('ownerName' in cross),
+    )
+    assert.notEqual(cross.id, id)
     const follow = {
       ...buy,
-      property: id,
+      property: cross.id,
       stage: 'Visita agendada',
       note: 'Prueba',
       date: '2030-12-15',

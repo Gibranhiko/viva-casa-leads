@@ -605,3 +605,49 @@ header,
     padding-inline: 3px;
   }
 }
+
+.inboxLink,
+.newBuyer {
+  margin-bottom: 14px;
+}
+.newForm {
+  max-width: 720px;
+  margin-inline: auto;
+}
+.newForm h1 {
+  margin: 8px 0;
+}
+.newForm form {
+  margin-top: 22px;
+}
+.privateLabel {
+  color: var(--green);
+  background: #e3f2eb;
+  font-size: 14px;
+  font-weight: 650;
+  padding: 5px 10px;
+  border-radius: 8px;
+  width: fit-content;
+}
+.introBox {
+  margin: 10px 0 16px;
+  font-size: 14px;
+}
+.introBox [role='status'] {
+  font-weight: 650;
+  color: var(--green);
+  border-top: 1px solid var(--line);
+  padding-top: 12px;
+}
+.introBox button {
+  font-size: 15px;
+  width: 100%;
+}
+@media (max-width: 550px) {
+  .newBuyer {
+    width: 100%;
+  }
+  .newForm .grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

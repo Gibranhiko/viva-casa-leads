@@ -17,6 +17,8 @@ for (const [uid, role, name] of [
   ['admin', 'admin', 'Administración'],
   ['asesor', 'advisor', 'Laura Reyes'],
   ['asesor2', 'advisor', 'Daniel Ruiz'],
+  ['externo', 'external', 'Claudia Ríos'],
+  ['externo2', 'external', 'Jorge Peña'],
 ]) {
   await getAuth(app).createUser({
     uid,

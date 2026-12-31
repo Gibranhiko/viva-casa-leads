@@ -224,7 +224,7 @@ export function staffRole(auth, record, now, requireMfa = true) {
     !auth?.uid ||
     !t?.email_verified ||
     record?.active !== true ||
-    !['admin', 'advisor'].includes(record.role) ||
+    !['admin', 'advisor', 'external'].includes(record.role) ||
     !t.auth_time ||
     now / 1000 - t.auth_time > 28800 ||
     (requireMfa && t.firebase?.sign_in_second_factor !== 'totp')

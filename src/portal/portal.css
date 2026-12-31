@@ -1372,3 +1372,27 @@ details p {
     padding-inline: 3px;
   }
 }
+
+.networkLink {
+  display: flex;
+  gap: 9px;
+  align-items: center;
+  width: fit-content;
+  min-height: 44px;
+  margin: -6px 0 12px;
+  font-size: 15px;
+  font-weight: 650;
+  text-decoration: none;
+}
+.networkLink:hover {
+  text-decoration: underline;
+}
+.workspace .accent {
+  margin-bottom: 4px;
+}
+@media (max-width: 410px) {
+  .teamlinks a[href*='alta=1'] {
+    padding-inline: 4px;
+    font-size: 13px;
+  }
+}

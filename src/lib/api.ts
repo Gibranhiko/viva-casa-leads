@@ -61,7 +61,7 @@ export async function api<T = unknown>(action: string, data: object = {}): Promi
   await auth.authStateReady()
   return (await call({ ...data, action })).data as T
 }
-export type Member = { name: string; role: 'admin' | 'advisor'; uid: string }
+export type Member = { name: string; role: 'admin' | 'advisor' | 'external'; uid: string }
 export async function session() {
   const { auth } = client()
   await auth.authStateReady()

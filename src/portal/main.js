@@ -310,11 +310,22 @@ function inventoryPage() {
   return (
     '<nav class="teamlinks' +
     (admin ? ' adminNav' : '') +
-    '" aria-label="Equipo"><a href="/asesores" aria-current="page">Inventario</a><a href="/equipo?tipo=buy">Compras</a><a href="/equipo?tipo=sell">Ventas</a>' +
+    '" aria-label="Equipo"><a href="/asesores" aria-current="page">Inventario</a><a href="/equipo?tipo=buy">Compras</a>' +
+    (member.role === 'external'
+      ? '<a href="/equipo?tipo=buy&alta=1">Nuevo comprador</a>'
+      : '<a href="/equipo?tipo=sell">Ventas</a>') +
     (admin
       ? '<a href="/equipo?tipo=duplicados">Duplicados</a><a href="/admin" aria-label="Panel admin">Panel</a>'
       : '') +
     '</nav>' +
+    (admin
+      ? '<a class="networkLink" href="/equipo?tipo=solicitudes">' +
+        ic('BriefcaseBusiness') +
+        ' Solicitudes de colaboración ' +
+        ic('ChevronRight') +
+        '</a>'
+      : '') +
+    (member.role === 'external' ? '<p class="accent">Asesor externo</p>' : '') +
     '<div class="listTitle"><div>' +
     heading(admin ? 'Inventario del equipo' : 'Mis propiedades') +
     '<p>' +
@@ -551,9 +562,9 @@ function team() {
     (d.attention
       ? member.role === 'admin'
         ? btn('attention', 'Marcar solicitud atendida', 'secondary')
-        : '<p>Seguimiento solicitado al admin</p>'
+        : '<p>Seguimiento solicitado a Viva Casa</p>'
       : member.role !== 'admin' && found.length
-        ? btn('attention', 'Solicitar seguimiento al admin', 'secondary')
+        ? btn('attention', 'Pedir seguimiento a Viva Casa', 'secondary')
         : '') +
     btn('edit', ic('Pencil') + ' ' + (d.live ? 'Editar ficha' : 'Completar y activar')) +
     (d.live ? btn('pause', 'Pausar propiedad', 'secondary') : '') +

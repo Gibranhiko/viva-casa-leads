@@ -59,7 +59,10 @@ const stage = (date) => {
   return date
 }
 export const canWork = (who, row) =>
-  !!row && !row.archived && (who.role === 'admin' || row.assignedTo === who.uid)
+  !!row &&
+  !row.archived &&
+  (who.role === 'admin' ||
+    (row.assignedTo === who.uid && (who.role !== 'external' || row.contributedBy === who.uid)))
 export const caseActions = [
   'cases',
   'task',
@@ -70,8 +73,25 @@ export const caseActions = [
   'resolve',
   'attention',
   'roster',
+  'introduce',
+  'introductions',
+  'attendIntro',
 ]
 const trackKey = (buyer, property) => hash(buyer + '|' + property)
+// Un código por comprador y propiedad. No se entrega la clave real del inmueble ajeno.
+const alias = (buyer, property) => 'match_' + hash('match:' + buyer + ':' + property)
+const candidates = (homes, request) =>
+  homes
+    .where('townKey', '==', request.town)
+    .where('live', '==', true)
+    .where('price', '<=', request.price)
+    .orderBy('price', 'desc')
+    .limit(40)
+function areaLabel(home, request) {
+  // Nunca devolver observaciones, referencias ni texto de contacto como zona.
+  const value = request.col || home.col
+  return typeof value === 'string' && /^[\p{L} .'-]{2,65}$/u.test(value) ? value : 'Zona compatible'
+}
 function writeAudit(t, db, who, action, target, detail = {}) {
   t.create(db.collection('activity').doc(), { actor: who.uid, at: stamp(), action, target, ...detail })
 }
@@ -80,7 +100,54 @@ export async function workflow(db, who, d, now, forMatch) {
     act = d.action
   const homes = db.collection('properties'),
     reports = db.collection('duplicateReports')
-  if (['roster', 'assign', 'duplicates', 'resolve'].includes(act) && !admin) forbid()
+  if (
+    ['roster', 'assign', 'duplicates', 'resolve', 'introductions', 'attendIntro'].includes(act) &&
+    !admin
+  )
+    forbid()
+  if (act === 'introductions') {
+    const pending = await db.collection('followups').where('intro', '==', 'pending').limit(15).get()
+    if (pending.empty) return []
+    const docs = await db.getAll(
+      ...pending.docs.flatMap((r) => [
+        db.collection('leads').doc(r.get('buyer')),
+        homes.doc(r.get('property')),
+        db.collection('requests').doc(r.get('buyer')),
+      ]),
+    )
+    return pending.docs.map((r, i) => {
+      const [buyer, home, request] = docs.slice(i * 3, i * 3 + 3).map((x) => x.data())
+      const current = !!(
+        buyer &&
+        !buyer.archived &&
+        home &&
+        request &&
+        match(home, request, now) &&
+        buyer.assignedTo === r.get('requester')
+      )
+      return {
+        id: r.id,
+        buyer: r.get('buyer'),
+        property: r.get('property'),
+        current,
+        name: buyer && !buyer.archived ? buyer.nombre : 'Registro inactivo',
+        requestedBy: r.get('requesterName'),
+        owner: home?.ownerName || 'Equipo',
+        col: home?.col || '',
+        price: home?.price || 0,
+      }
+    })
+  }
+  if (act === 'attendIntro') {
+    const ref = db.collection('followups').doc(ID(d.id))
+    return db.runTransaction(async (t) => {
+      const record = (await t.get(ref)).data()
+      if (record?.intro !== 'pending') fail('failed-precondition', 'La solicitud ya fue atendida.')
+      t.update(ref, { intro: 'attended', handledAt: stamp(), handledBy: who.uid })
+      writeAudit(t, db, who, act, ref.path)
+      return { ok: true }
+    })
+  }
   if (act === 'roster') {
     const list = await db.collection('staff').where('active', '==', true).limit(50).get()
     return list.docs
@@ -153,13 +220,31 @@ export async function workflow(db, who, d, now, forMatch) {
     q = q.orderBy('createdAt', 'desc')
     if (d.cursor) {
       const cursor = await col.doc(ID(d.cursor)).get()
-      if (!cursor.exists || (!admin && cursor.get('assignedTo') !== who.uid)) forbid()
+      if (
+        !cursor.exists ||
+        (!admin && cursor.get('assignedTo') !== who.uid) ||
+        (who.role === 'external' && cursor.get('contributedBy') !== who.uid)
+      )
+        forbid()
       q = q.startAfter(cursor)
     }
     const page = await q.limit(25).get()
     const rows = page.docs
-      .filter((x) => !x.get('archived'))
-      .map((x) => ({ ...pick(x.data(), base), id: x.id }))
+      .filter((x) => canWork(who, x.data()))
+      .map((x) => ({
+        ...pick(
+          x.data(),
+          base.filter((k) => admin || k !== 'followDates'),
+        ),
+        ...(admin
+          ? {}
+          : {
+              followDates: Object.fromEntries(
+                Object.values(x.get('followDates') || {}).map((date, i) => [i, date]),
+              ),
+            }),
+        id: x.id,
+      }))
     await db.collection('activity').add({ actor: who.uid, action: act, target: col.id, at: stamp() })
     return { rows, next: page.size === 25 ? page.docs.at(-1).id : null }
   }
@@ -175,21 +260,18 @@ export async function workflow(db, who, d, now, forMatch) {
       partial: false,
       canEditHome: false,
     }
+    if (admin && row.contributedBy) item.externalBuyer = true
+    if (!admin) delete item.followDates
     if (sell) {
       if (row.propertyId) {
         const h = (await homes.doc(row.propertyId).get()).data()
         item.canEditHome = !!h && (admin || h.owner === who.uid)
       }
     } else {
+      const currentHomes = new Set()
       const request = (await db.collection('requests').doc(ref.id).get()).data()
       if (request && request.confirmedAt >= now - 30 * 86400000) {
-        const page = await homes
-          .where('townKey', '==', request.town)
-          .where('live', '==', true)
-          .where('price', '<=', request.price)
-          .orderBy('price', 'desc')
-          .limit(40)
-          .get()
+        const page = await candidates(homes, request).get()
         item.partial = page.size === 40
         const matching = page.docs.filter((x) => match(x.data(), request, now))
         const tracks = matching.length
@@ -197,29 +279,48 @@ export async function workflow(db, who, d, now, forMatch) {
               ...matching.map((h) => db.collection('followups').doc(trackKey(ref.id, h.id))),
             )
           : []
-        item.options = matching.map((h, i) => ({
-          id: h.id,
-          ...pick(h.data(), [
-            'town',
-            'col',
-            'price',
-            'rooms',
-            'baths',
-            'payment',
-            'ownerName',
-            'reviewState',
-          ]),
-          canOpen: admin || h.get('owner') === who.uid,
-          stage: tracks[i].get('stage') || rules.stages[0],
-          date: tracks[i].get('date') || '',
-          note: tracks[i].get('note') || '',
-          version: tracks[i].get('version') || 0,
-        }))
+        item.options = matching.map((h, i) => {
+          currentHomes.add(h.id)
+          const home = h.data(),
+            track = tracks[i].data(),
+            open = admin || home.owner === who.uid
+          if (!open && who.role === 'external') {
+            return {
+              id: alias(ref.id, h.id),
+              col: areaLabel(home, request),
+              canOpen: false,
+              ...pick(home, ['price', 'rooms', 'baths', 'payment', 'reviewState']),
+              intro: track?.requester === who.uid ? track.intro || '' : '',
+            }
+          }
+          const shared = admin || track?.actor === who.uid
+          return {
+            ...pick(home, ['price', 'rooms', 'baths', 'payment', 'reviewState']),
+            ...(open
+              ? { id: h.id, ownerName: home.ownerName || 'Equipo', col: home.col, town: home.town }
+              : { id: alias(ref.id, h.id), col: areaLabel(home, request) }),
+            canOpen: open,
+            intro: track?.requester === who.uid || admin ? track?.intro || '' : '',
+            stage: track?.stage || rules.stages[0],
+            date: shared ? track?.date || '' : '',
+            note: shared ? track?.note || '' : '',
+            version: track?.version || 0,
+          }
+        })
       } else item.inactive = true
       const history = await db.collection('followups').where('buyer', '==', ref.id).limit(25).get()
       item.history = history.docs
-        .filter((x) => !item.options.some((h) => h.id === x.get('property')))
-        .map((x) => pick(x.data(), ['stage', 'date', 'note', 'zone', 'property']))
+        .filter((x) => !currentHomes.has(x.get('property')))
+        .filter((x) => x.get('stage') && (admin || x.get('actor') === who.uid))
+        .map((x) =>
+          admin
+            ? pick(x.data(), ['stage', 'date', 'note', 'zone', 'property'])
+            : {
+                ...pick(x.data(), ['stage', 'date', 'note']),
+                zone: 'Casa',
+                property: alias(ref.id, x.get('property')),
+              },
+        )
     }
     await db
       .collection('activity')
@@ -229,30 +330,66 @@ export async function workflow(db, who, d, now, forMatch) {
   return db.runTransaction(async (t) => {
     const row = (await t.get(ref)).data()
     if (!canWork(who, row)) forbid()
-    if (act === 'follow') {
-      requireThat(!sell && rules.stages.includes(d.stage))
-      const home = homes.doc(ID(d.property))
+    if (act === 'follow' || act === 'introduce') {
+      requireThat(!sell)
+      const intro = act === 'introduce'
+      if (intro) exact(d, ['action', 'id', 'kind', 'property'])
+      else requireThat(rules.stages.includes(d.stage))
+      const request = (await t.get(db.collection('requests').doc(ref.id))).data()
+      const key = ID(d.property)
+      let home = homes.doc(key)
+      if (!admin && /^match_[a-f0-9]{64}$/.test(key)) {
+        if (!request) forbid()
+        const page = await t.get(candidates(homes, request))
+        const matched = page.docs.find((h) => alias(ref.id, h.id) === key)
+        if (!matched) fail('failed-precondition', 'Esta coincidencia ya no está vigente.')
+        home = matched.ref
+      }
       const track = db.collection('followups').doc(trackKey(ref.id, home.id))
-      const [request, h, last] = await t.getAll(db.collection('requests').doc(ref.id), home, track)
+      const [h, last] = await t.getAll(home, track)
+      const peer = !admin && h.get('owner') !== who.uid
+      if (peer && (key !== alias(ref.id, home.id) || (!intro && who.role === 'external'))) forbid()
       requireThat(
-        request.exists && h.exists && match(h.data(), request.data(), now),
+        request && h.exists && match(h.data(), request, now),
         'Esta coincidencia ya no está vigente.',
       )
+      if (intro) {
+        if (!peer) forbid()
+        if (last.get('requester') === who.uid && last.get('intro')) return { intro: last.get('intro') }
+        t.set(
+          track,
+          {
+            buyer: ref.id,
+            property: home.id,
+            requester: who.uid,
+            requesterName: who.name,
+            intro: 'pending',
+            requestedAt: stamp(),
+          },
+          { merge: true },
+        )
+        writeAudit(t, db, who, act, track.path)
+        return { intro: 'pending' }
+      }
       if ((last.get('version') || 0) !== d.version)
         fail('aborted', 'Ya cambió el seguimiento. Actualiza la ficha.')
       const date = stage(d.date)
       requireThat(d.stage !== 'Visita agendada' || date, 'Elige la fecha de la visita.')
-      t.set(track, {
-        buyer: ref.id,
-        property: home.id,
-        zone: h.get('col') + ', ' + h.get('town'),
-        stage: d.stage,
-        date,
-        note: text(d.note, 300),
-        version: d.version + 1,
-        actor: who.uid,
-        at: stamp(),
-      })
+      t.set(
+        track,
+        {
+          buyer: ref.id,
+          property: home.id,
+          zone: h.get('col') + ', ' + h.get('town'),
+          stage: d.stage,
+          date,
+          note: text(d.note, 300),
+          version: d.version + 1,
+          actor: who.uid,
+          at: stamp(),
+        },
+        { merge: true },
+      )
       const dates = { ...row.followDates }
       if (date && !['Cerrado', 'Descartado'].includes(d.stage)) dates[home.id] = date
       else delete dates[home.id]
@@ -264,6 +401,7 @@ export async function workflow(db, who, d, now, forMatch) {
       fail('aborted', 'La ficha cambió. Actualiza antes de guardar.')
     const patch = { revision: d.revision + 1, updatedAt: stamp() }
     if (act === 'assign') {
+      requireThat(!row.contributedBy, 'La cartera externa permanece con su captador.')
       let assignee = null
       if (d.uid) {
         assignee = (await t.get(db.collection('staff').doc(ID(d.uid)))).data()

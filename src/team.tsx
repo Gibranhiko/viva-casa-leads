@@ -26,6 +26,7 @@ type Row = {
   precioPedido: string
   presupuestoMax: string
   tipoPropiedad: string
+  externalBuyer?: boolean
   assignedName: string
   assignedTo: string
   reviewState: string
@@ -64,14 +65,16 @@ type Option = {
   col: string
   town: string
   rooms: string
-  ownerName: string
+  ownerName?: string
+  intro?: string
+  baths?: string
   payment: string[]
   reviewState: string
-  stage: string
-  date: string
-  note: string
+  stage?: string
+  date?: string
+  note?: string
   zone: string
-  version: number
+  version?: number
 }
 type Staff = { uid: string; name: string }
 type Report = {
@@ -108,6 +111,11 @@ const risk = (s: string) => (s === 'Bloqueada' ? 'bad' : s === 'Revisada' ? 'ok'
 const teamRole = await session().catch(() => null)
 if (!teamRole) location.replace('/asesores')
 const admin = teamRole?.role === 'admin'
+const external = teamRole?.role === 'external'
+const inbox = admin && url.get('tipo') === 'solicitudes'
+const adding = external && !sell && url.get('alta') === '1'
+if ((external && sell) || (!admin && (review || url.get('tipo') === 'solicitudes')))
+  location.replace(route('buy'))
 const choices = ['1', '2', '3', '4+']
 const stages = sell
   ? ['nuevo', 'contactado', 'en_proceso', 'cerrado', 'descartado']
@@ -138,14 +146,16 @@ export function App({ member }: { member: Member }) {
           <a href="/asesores">
             <House /> Inventario
           </a>
-          <a className={!review && !sell ? 'active' : ''} href={route('buy')}>
+          <a className={!inbox && !review && !sell ? 'active' : ''} href={route('buy')}>
             <UsersRound />
             Compras
           </a>
-          <a className={sell ? 'active' : ''} href={route('sell')}>
-            <KeyRound />
-            Ventas
-          </a>
+          {!external && (
+            <a className={sell ? 'active' : ''} href={route('sell')}>
+              <KeyRound />
+              Ventas
+            </a>
+          )}
           {admin && (
             <>
               <a className={review ? 'active' : ''} href={route('duplicados')}>
@@ -158,7 +168,22 @@ export function App({ member }: { member: Member }) {
             </>
           )}
         </nav>
-        {review && admin ? <Duplicates /> : id ? <Detail /> : <Queue />}
+        {admin && !inbox && !id && (
+          <a className="inboxLink" href={route('solicitudes')}>
+            Solicitudes de colaboración <ArrowRight />
+          </a>
+        )}
+        {inbox ? (
+          <Introductions />
+        ) : adding ? (
+          <NewBuyer />
+        ) : review && admin ? (
+          <Duplicates />
+        ) : id ? (
+          <Detail />
+        ) : (
+          <Queue />
+        )}
       </main>
     </>
   )
@@ -214,13 +239,18 @@ function Queue() {
     <>
       <div className="title">
         <div>
-          <small>{admin ? 'Equipo Viva Casa' : 'Mis clientes'}</small>
+          <small>{admin ? 'Equipo Viva Casa' : external ? 'Asesor externo' : 'Mis clientes'}</small>
           <h1>{sell ? 'Propietarios' : 'Compradores'}</h1>
         </div>
         <span>
           {shown.length === rows.length ? rows.length : shown.length + ' de ' + rows.length} en lista
         </span>
       </div>
+      {external && (
+        <a className="button newBuyer" href={route('buy') + '&alta=1'}>
+          Registrar comprador <ArrowRight />
+        </a>
+      )}
       <div className="tools">
         <input
           type="search"
@@ -275,6 +305,199 @@ function Queue() {
         )}
       </section>
       {busy ? <p>Cargando…</p> : cursor && <button onClick={() => load(cursor)}>Cargar más</button>}
+    </>
+  )
+}
+function NewBuyer() {
+  const [busy, wait] = useState(false)
+  const [error, warn] = useState('')
+  const [token] = useState(() =>
+    Array.from(crypto.getRandomValues(new Uint8Array(32)), (n) => n.toString(16).padStart(2, '0')).join(
+      '',
+    ),
+  )
+  async function submit(form: HTMLFormElement) {
+    if (busy) return
+    const f = Object.fromEntries(new FormData(form)) as Data
+    const tel = f.tel.replace(/[\s()-]/g, '').replace(/^\+52/, '')
+    if (!/^\d{10}$/.test(tel)) return warn('Escribe los 10 dígitos del WhatsApp.')
+    wait(true)
+    warn('')
+    try {
+      const result = await api<{ id: string }>('newBuyer', {
+        kind: 'buy',
+        token,
+        values: {
+          name: f.name,
+          tel,
+          town: f.town,
+          col: f.col,
+          price: Number(f.price),
+          rooms: f.rooms,
+          pay: f.pay,
+          permission: f.permission === 'on',
+        },
+      })
+      location.replace(route('buy', result.id) + '&cruces=1')
+    } catch (e) {
+      wait(false)
+      warn(errorText(e))
+    }
+  }
+  return (
+    <section className="newForm">
+      <a href={route('buy')}>
+        <ArrowLeft /> Mis compradores
+      </a>
+      <h1>Registrar comprador</h1>
+      <p>Solo tú y administración podrán ver este contacto.</p>
+      <form
+        onSubmit={(e) => {
+          e.preventDefault()
+          void submit(e.currentTarget)
+        }}
+      >
+        <fieldset disabled={busy}>
+          <div className="grid">
+            <label>
+              Nombre
+              <input name="name" required minLength={2} maxLength={70} autoComplete="off" />
+            </label>
+            <label>
+              WhatsApp de México
+              <input
+                name="tel"
+                type="tel"
+                required
+                maxLength={24}
+                autoComplete="off"
+                placeholder="10 dígitos"
+              />
+            </label>
+            <label>
+              Municipio
+              <input name="town" required minLength={2} list="towns" maxLength={65} />
+              <datalist id="towns">
+                {MUNICIPIOS_MTY.map((m) => (
+                  <option key={m.value} value={m.label} />
+                ))}
+              </datalist>
+            </label>
+            <label>
+              Colonia (opcional)
+              <input name="col" placeholder="Cualquier colonia" maxLength={90} />
+            </label>
+            <label>
+              Presupuesto máximo · MXN
+              <input
+                type="number"
+                name="price"
+                inputMode="numeric"
+                required
+                min={10000}
+                max={999999999}
+              />
+            </label>
+            <Choose name="rooms" current="" title="Recámaras mínimas" values={choices} />
+            <Choose
+              name="pay"
+              current=""
+              title="Forma de pago"
+              values={['Infonavit', 'Banco', 'Contado', 'Otro', 'Aún no sé']}
+            />
+          </div>
+          <label className="check">
+            <input type="checkbox" required name="permission" />
+            El comprador me autorizó a compartir sus datos con Viva Casa para buscar opciones y dar
+            seguimiento.
+          </label>
+          <Notice text={error} />
+          <button className="save">
+            {busy ? 'Guardando…' : 'Guardar y ver cruces'} <ArrowRight />
+          </button>
+        </fieldset>
+      </form>
+    </section>
+  )
+}
+type Intro = {
+  id: string
+  buyer: string
+  property: string
+  name: string
+  current: boolean
+  requestedBy: string
+  owner: string
+  col: string
+  price: number
+}
+function Introductions() {
+  const [rows, set] = useState<Intro[]>([])
+  const [busy, wait] = useState(true)
+  const [message, msg] = useState('')
+  async function load() {
+    try {
+      set(await api<Intro[]>('introductions'))
+    } catch (e) {
+      msg(errorText(e))
+    } finally {
+      wait(false)
+    }
+  }
+  useEffect(() => {
+    void Promise.resolve().then(load)
+  }, [])
+  async function attend(r: Intro) {
+    if (!confirm('¿Ya revisaste la solicitud? Se quitará de pendientes. Los datos seguirán privados.'))
+      return
+    wait(true)
+    msg('')
+    try {
+      await api('attendIntro', { id: r.id })
+      await load()
+    } catch (e) {
+      msg(errorText(e))
+      wait(false)
+    }
+  }
+  return (
+    <>
+      <h1>Solicitudes de colaboración</h1>
+      <p>
+        Revisa la captación y acuerda las condiciones antes de coordinar una visita. Atender una
+        solicitud no comparte datos.
+      </p>
+      <Notice text={message} />
+      {busy && <p role="status">Actualizando…</p>}
+      {!busy && !rows.length && !message && <section>No hay solicitudes pendientes.</section>}
+      {rows.map((r) => (
+        <section key={r.id}>
+          <h2>
+            {r.col} · {price(r.price)}
+          </h2>
+          <p>
+            Comprador · <b>{r.name}</b>
+          </p>
+          <p>
+            Solicitó · {r.requestedBy} · Captó · {r.owner}
+          </p>
+          {!r.current && (
+            <p className="notice">
+              El cruce o la asignación cambió. Confirma la vigencia antes de continuar.
+            </p>
+          )}
+          <div className="actions">
+            <a href={route('buy', r.buyer)}>Revisar comprador</a>
+            <a href={property(r.property)}>Revisar propiedad</a>
+            <button disabled={busy} onClick={() => attend(r)}>
+              Marcar atendida
+            </button>
+          </div>
+        </section>
+      ))}
+      {rows.length === 15 && (
+        <p>Se muestran 15 solicitudes. Al atenderlas se cargarán las siguientes.</p>
+      )}
     </>
   )
 }
@@ -373,7 +596,7 @@ function Choose({
   )
 }
 function Detail() {
-  const [related, showRelated] = useState(false)
+  const [related, showRelated] = useState(!sell && url.get('cruces') === '1')
   const [edited, dirty] = useState(false),
     [d, set] = useState<Row | null>(null),
     [team, staff] = useState<Staff[]>([]),
@@ -466,7 +689,10 @@ function Detail() {
       {sell && !related && !!row.redFlags?.length && (
         <p className="riskSummary">{row.redFlags.map(label).join(' · ')}</p>
       )}
-      {admin && (
+      {admin && !!row.externalBuyer && (
+        <p className="notice">Comprador de la red externa. Conserva a su asesor de origen.</p>
+      )}
+      {admin && !row.externalBuyer && (
         <form
           className="tools assign"
           key={(row.assignedTo || 'pending') + '-' + team.length}
@@ -694,7 +920,7 @@ function Detail() {
                 </section>
               )}
               {row.options.map((o) => (
-                <Follow key={o.id} o={o} />
+                <Follow key={o.id} o={o} edited={edited} />
               ))}
               {!!row.history.length && (
                 <section>
@@ -713,9 +939,24 @@ function Detail() {
     </>
   )
 }
-function Follow({ o }: { o: Option }) {
+function Follow({ o, edited }: { o: Option; edited: boolean }) {
+  const [sent, setSent] = useState('')
+  const intro = o.intro || sent
+  const anonymous = !o.canOpen
+  async function request() {
+    wait(true)
+    msg('')
+    try {
+      const result = await api<{ intro: string }>('introduce', { id, kind, property: o.id })
+      setSent(result.intro)
+    } catch (e) {
+      msg(errorText(e))
+    } finally {
+      wait(false)
+    }
+  }
   const [busy, wait] = useState(false),
-    [version, set] = useState(o.version),
+    [version, set] = useState(o.version || 0),
     [message, msg] = useState('')
   async function submit(form: HTMLFormElement) {
     wait(true)
@@ -742,41 +983,66 @@ function Follow({ o }: { o: Option }) {
         {o.col} · {price(o.price)}
       </h3>
       <p>
-        {o.rooms} rec. · {o.payment.join(' / ')}
+        {o.rooms} rec. · {o.baths ? o.baths + (o.baths === '1' ? ' baño · ' : ' baños · ') : ''}
+        {o.payment.join(' / ')}
       </p>
-      <p>Captó {o.ownerName || 'Viva Casa'}</p>
+      {anonymous ? (
+        <p className="privateLabel">Cruce anónimo · Viva Casa</p>
+      ) : (
+        <p>Captó {o.ownerName || 'Viva Casa'}</p>
+      )}
       {o.reviewState === 'Con alertas' && (
-        <p className="notice">Hay alertas. Verifica con el captador antes de ofrecerla.</p>
+        <p className="notice">Hay alertas. Verifica con Viva Casa antes de ofrecerla.</p>
       )}
       {o.canOpen && <a href={property(o.id)}>Ver propiedad</a>}
-      <form
-        onSubmit={(e) => {
-          e.preventDefault()
-          void submit(e.currentTarget)
-        }}
-      >
-        <label>
-          Seguimiento
-          <select name="stage" defaultValue={o.stage}>
-            {rules.stages.map((s) => (
-              <option key={s}>{s}</option>
-            ))}
-          </select>
-        </label>
-        <label>
-          Fecha de seguimiento o visita
-          <input name="date" type="date" defaultValue={o.date} />
-        </label>
-        <label>
-          Acuerdo
-          <textarea rows={2} name="note" maxLength={300} defaultValue={o.note} />
-        </label>
-        <button className="secondary" disabled={busy}>
-          <CalendarDays />
-          Guardar seguimiento
-        </button>
-        <Notice text={message} />
-      </form>
+      {anonymous && (
+        <div className="introBox">
+          {intro ? (
+            <p role="status">
+              {intro === 'pending'
+                ? 'Solicitud enviada a Viva Casa'
+                : 'Solicitud atendida por Viva Casa'}
+            </p>
+          ) : (
+            <>
+              <p>Viva Casa coordina la visita. Los datos de ambas partes se mantienen privados.</p>
+              <button disabled={busy || edited} onClick={request}>
+                Solicitar colaboración
+              </button>
+            </>
+          )}
+        </div>
+      )}
+      {(!anonymous || !external) && (
+        <form
+          onSubmit={(e) => {
+            e.preventDefault()
+            void submit(e.currentTarget)
+          }}
+        >
+          <label>
+            Seguimiento
+            <select name="stage" defaultValue={o.stage}>
+              {rules.stages.map((s) => (
+                <option key={s}>{s}</option>
+              ))}
+            </select>
+          </label>
+          <label>
+            Fecha de seguimiento o visita
+            <input name="date" type="date" defaultValue={o.date} />
+          </label>
+          <label>
+            Acuerdo
+            <textarea rows={2} name="note" maxLength={300} defaultValue={o.note} />
+          </label>
+          <button className="secondary" disabled={busy}>
+            <CalendarDays />
+            Guardar seguimiento
+          </button>
+        </form>
+      )}
+      <Notice text={message} />
     </section>
   )
 }

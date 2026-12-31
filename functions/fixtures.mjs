@@ -277,5 +277,62 @@ export async function loadFixtures(db) {
       },
       'asesor',
     )
+  await loadAllies(db)
   console.log('Datos locales preparados')
+}
+
+// También permite agregar la red a una sesión local ya iniciada, sin reiniciar la cartera.
+export async function loadAllies(db) {
+  if (process.env.FIRESTORE_EMULATOR_HOST !== '127.0.0.1:8080' || db.projectId !== 'demo-viva-fase4')
+    throw Error('Solo en emulador')
+  const run = createService(db, null, Date.now, true)
+  const call = (uid, action, data = {}) =>
+    run({
+      data: { action, ...data },
+      auth: { uid, token: { email_verified: true, auth_time: Date.now() / 1000 } },
+    })
+  for (const [uid, town, col, price, street, number, ref, rooms] of [
+    ['externo', J, M, 995000, 'Nogales', '216', 'CR-21', '2'],
+    ['externo2', G, L, 1780000, 'Encinos', '49', 'JP-08', '3'],
+  ]) {
+    if (!(await call(uid, 'homes')).rows.some((h) => h.ref === ref)) {
+      await call(uid, 'save', {
+        values: {
+          ...answers,
+          town,
+          col,
+          price,
+          street,
+          number,
+          ref,
+          rooms,
+          type: 'Casa',
+          baths: '2',
+          payment: [B],
+          live: true,
+          verified: true,
+          photos: [],
+          unit: '',
+        },
+      })
+    }
+  }
+  for (const [uid, name, tel, town, col, price] of [
+    ['externo', 'Valeria', '0000000311', G, L, 1900000],
+    ['externo2', 'Andrés', '0000000312', J, M, 1000000],
+  ]) {
+    const token = createHash('sha256')
+      .update('red-vc-' + uid)
+      .digest('hex')
+    const { id } = await call(uid, 'newBuyer', {
+      kind: 'buy',
+      token,
+      values: { name, tel, town, col, price, rooms: '2', pay: B, permission: true },
+    })
+    if (uid === 'externo2') {
+      const row = await call(uid, 'task', { kind: 'buy', id })
+      const option = row.options.find((o) => o.price === 995000 && !o.canOpen)
+      if (option && !option.intro) await call(uid, 'introduce', { kind: 'buy', id, property: option.id })
+    }
+  }
 }

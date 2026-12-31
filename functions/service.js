@@ -5,6 +5,7 @@ import { randomUUID } from 'node:crypto'
 import { FieldValue } from 'firebase-admin/firestore'
 import {
   cap,
+  exact,
   encode,
   resizeJpeg,
   hash,
@@ -31,6 +32,7 @@ const actions = [
   ...publicActions,
   ...adminActions,
   ...caseActions,
+  'newBuyer',
   'session',
   'enroll',
   'homes',
@@ -249,21 +251,88 @@ export function createService(db, bucket, clock = Date.now, localAuth = false) {
     gate('staff:' + req.auth.uid, 60, now)
     const who = await member(req, act === 'enroll')
     if (act === 'enroll') return { allowed: true }
+    if (who.role === 'external') {
+      const allowed = [
+        'session',
+        'homes',
+        'home',
+        'pause',
+        'save',
+        'pictures',
+        'attention',
+        'cases',
+        'task',
+        'qualify',
+        'follow',
+        'newBuyer',
+        'introduce',
+      ]
+      if (
+        !allowed.includes(act) ||
+        (act === 'pictures' && d.kind !== 'home') ||
+        (act === 'save' && d.sellerId) ||
+        (caseActions.includes(act) && act !== 'attention' && d.kind !== 'buy')
+      )
+        forbid()
+    }
     if (act === 'session') return who
     if (adminActions.includes(act) && who.role !== 'admin') forbid()
     const isAdmin = who.role === 'admin'
     await reserve(db, now, [
       [
         'work-' + day,
-        act === 'task'
+        ['task', 'introduce', 'follow'].includes(act)
           ? 115
-          : ['homes', 'contacts', 'home', 'cases', 'duplicates', 'roster'].includes(act)
+          : ['homes', 'contacts', 'home', 'cases', 'duplicates', 'roster', 'introductions'].includes(act)
             ? 55
             : 8,
         lower('MAX_WORK_UNITS_DAY', 18000),
       ],
       ['member-' + day + '-' + hash(who.uid), 1, lower('MAX_STAFF_ACTIONS_DAY', 350)],
     ])
+    if (act === 'newBuyer') {
+      if (who.role !== 'external') forbid()
+      if (process.env.PAUSE_INTAKE === 'true')
+        fail('unavailable', 'Registro en pausa. Intenta más tarde.')
+      exact(d, ['action', 'kind', 'token', 'values'])
+      exact(d.values, ['name', 'tel', 'town', 'col', 'price', 'permission', 'rooms', 'pay'])
+      const { rooms, pay, ...profile } = d.values
+      const data = {
+        ...intake({ ...profile, kind: 'buy', source: 'Red de asesores' }),
+        ...extras({ rooms, pay }, false),
+        consent: { version: 'vc-ally-1', purpose: 'buy', attestedBy: who.uid },
+        contributedBy: who.uid,
+        assignedTo: who.uid,
+        assignedName: who.name,
+      }
+      requireThat(data.presupuestoMax !== null, 'Indica el presupuesto del comprador.')
+      const ref = contactRef('buy', hash('ally:' + who.uid + ':' + docKey(d.token)))
+      const requestHash = hash(JSON.stringify(data))
+      await reserve(db, now, [
+        ['intake-' + day, 1, lower('MAX_INTAKE_ACTIONS_DAY', 240)],
+        ['intake-' + month, 1, lower('MAX_INTAKE_ACTIONS_MONTH', 6000)],
+        ['contact-' + day + '-' + hash(day + data.whatsapp), 1, 4],
+      ])
+      return db.runTransaction(async (t) => {
+        const before = (await t.get(ref)).data()
+        if (before) {
+          if (before.requestHash !== requestHash || before.archived) forbid()
+          return { id: ref.id }
+        }
+        t.create(ref, {
+          ...data,
+          requestHash,
+          revision: 0,
+          confirmedAt: now,
+          consentedAt: stamp(),
+          createdAt: stamp(),
+          updatedAt: stamp(),
+        })
+        forMatch(t, ref, data, now)
+        audit(db, t, who, 'newBuyer', ref.path)
+        return { id: ref.id }
+      })
+    }
     if (caseActions.includes(act)) return workflow(db, who, d, now, forMatch)
     if (act === 'maintenance') {
       await reserve(db, now, [['maintenance-' + day, 1, 10]])
