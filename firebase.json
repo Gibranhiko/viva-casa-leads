@@ -18,20 +18,66 @@
         "source": "**",
         "destination": "/index.html"
       }
+    ],
+    "headers": [
+      {
+        "source": "**",
+        "headers": [
+          {
+            "key": "Referrer-Policy",
+            "value": "no-referrer"
+          },
+          {
+            "key": "X-Content-Type-Options",
+            "value": "nosniff"
+          },
+          {
+            "key": "X-Frame-Options",
+            "value": "DENY"
+          },
+          {
+            "key": "Permissions-Policy",
+            "value": "geolocation=(), microphone=()"
+          },
+          {
+            "key": "Content-Security-Policy",
+            "value": "default-src 'self'; script-src 'self' https://www.google.com https://www.gstatic.com https://www.recaptcha.net; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https://www.gstatic.com; frame-src https://www.google.com https://recaptcha.google.com https://www.recaptcha.net https://viva-casa-leads.firebaseapp.com; connect-src 'self' https://*.googleapis.com https://www.google.com https://www.recaptcha.net https://us-east1-viva-casa-leads.cloudfunctions.net; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'"
+          }
+        ]
+      }
     ]
   },
   "emulators": {
     "auth": {
-      "port": 9099
+      "port": 9099,
+      "host": "127.0.0.1"
     },
     "firestore": {
-      "port": 8080
+      "port": 8080,
+      "host": "127.0.0.1"
     },
     "storage": {
-      "port": 9199
+      "port": 9199,
+      "host": "127.0.0.1"
     },
     "ui": {
-      "enabled": true
+      "enabled": false
+    },
+    "functions": {
+      "port": 5001,
+      "host": "127.0.0.1"
     }
+  },
+  "functions": {
+    "source": "functions",
+    "runtime": "nodejs22",
+    "ignore": [
+      "node_modules",
+      ".git",
+      "*.log",
+      "test",
+      ".env*",
+      "local.mjs"
+    ]
   }
 }

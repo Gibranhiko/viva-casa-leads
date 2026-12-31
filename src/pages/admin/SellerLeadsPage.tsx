@@ -9,30 +9,28 @@ import type { RedFlag } from '@/types/sellerLead'
 import { AlertTriangle, Star } from 'lucide-react'
 
 const STATUS_COLORS: Record<string, string> = {
-  nuevo:       'bg-blue-100 text-blue-700',
-  contactado:  'bg-yellow-100 text-yellow-700',
-  en_proceso:  'bg-purple-100 text-purple-700',
-  cerrado:     'bg-green-100 text-green-700',
-  descartado:  'bg-gray-100 text-gray-500',
+  nuevo: 'bg-blue-100 text-blue-700',
+  contactado: 'bg-yellow-100 text-yellow-700',
+  en_proceso: 'bg-purple-100 text-purple-700',
+  cerrado: 'bg-green-100 text-green-700',
+  descartado: 'bg-gray-100 text-gray-500',
 }
 
 const STATUS_LABELS: Record<string, string> = {
-  nuevo:      'Nuevo',
+  nuevo: 'Nuevo',
   contactado: 'Contactado',
   en_proceso: 'En proceso',
-  cerrado:    'Cerrado',
+  cerrado: 'Cerrado',
   descartado: 'Descartado',
 }
 
-
 const CREDITO_LABELS: Record<string, string> = {
-  libre:            'Sin hipoteca',
+  libre: 'Sin hipoteca',
   infonavit_activo: 'INFONAVIT activo',
-  banco:            'Hipoteca banco',
+  banco: 'Hipoteca banco',
   infonavit_pagado: 'INFONAVIT pagado',
-  no_se:            'No sabe',
+  no_se: 'No sabe',
 }
-
 
 function RedFlagsCell({ flags }: { flags: RedFlag[] }) {
   const cesion = flags.includes('cesion_infonavit_interes')
@@ -45,8 +43,10 @@ function RedFlagsCell({ flags }: { flags: RedFlag[] }) {
   return (
     <div className="flex items-center gap-1.5">
       {warningCount > 0 && (
-        <span className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs font-medium
-          ${warningCount >= 3 ? 'bg-red-100 text-red-700' : 'bg-yellow-100 text-yellow-700'}`}>
+        <span
+          className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs font-medium
+          ${warningCount >= 3 ? 'bg-red-100 text-red-700' : 'bg-yellow-100 text-yellow-700'}`}
+        >
           <AlertTriangle size={11} /> {warningCount}
         </span>
       )}
@@ -66,25 +66,31 @@ export function SellerLeadsPage() {
   const [filterMunicipios, setFilterMunicipios] = useState<string[]>([])
   const [filterCredito, setFilterCredito] = useState('')
 
-  useEffect(() => { loadInitial() }, [loadInitial])
+  useEffect(() => {
+    void Promise.resolve().then(loadInitial)
+  }, [loadInitial])
 
   const toggleMunicipio = (m: string) =>
-    setFilterMunicipios((prev) => prev.includes(m) ? prev.filter((x) => x !== m) : [...prev, m])
+    setFilterMunicipios((prev) => (prev.includes(m) ? prev.filter((x) => x !== m) : [...prev, m]))
 
   const filtered = useMemo(() => {
     let result = leads
-    if (filterMunicipios.length > 0) result = result.filter((l) => filterMunicipios.includes(l.municipio))
+    if (filterMunicipios.length > 0)
+      result = result.filter((l) => filterMunicipios.includes(l.municipio))
     if (filterCredito) result = result.filter((l) => l.situacionCredito === filterCredito)
     if (search) result = result.filter((l) => l.nombre.toLowerCase().includes(search.toLowerCase()))
     return result
   }, [leads, filterMunicipios, filterCredito, search])
 
   const resetFilters = () => {
-    setFilterMunicipios([]); setFilterCredito(''); setSearch('')
+    setFilterMunicipios([])
+    setFilterCredito('')
+    setSearch('')
   }
 
   const hasFilters = filterMunicipios.length > 0 || filterCredito || search
-  const selectClass = "border border-gray-200 rounded-lg px-3 py-2 text-sm outline-none focus:border-orange-400 bg-white"
+  const selectClass =
+    'border border-gray-200 rounded-lg px-3 py-2 text-sm outline-none focus:border-orange-400 bg-white'
 
   return (
     <div className="min-h-screen bg-gray-50">
@@ -99,9 +105,7 @@ export function SellerLeadsPage() {
             >
               Compradores
             </button>
-            <button
-              className="px-3 py-1.5 text-xs font-medium rounded-md bg-white text-orange-600 shadow-sm"
-            >
+            <button className="px-3 py-1.5 text-xs font-medium rounded-md bg-white text-orange-600 shadow-sm">
               Vendedores
             </button>
           </div>
@@ -121,7 +125,7 @@ export function SellerLeadsPage() {
             onClick={() => exportSellerToCSV(filtered)}
             className="text-sm bg-gray-100 hover:bg-gray-200 text-gray-700 font-medium px-3 py-2 rounded-lg transition-colors"
           >
-            Exportar CSV
+            CSV sin contactos
           </button>
         </div>
 
@@ -135,9 +139,17 @@ export function SellerLeadsPage() {
               placeholder="Buscar por nombre..."
               className="flex-1 min-w-0 border border-gray-200 rounded-lg px-3 py-2 text-sm outline-none focus:border-orange-400"
             />
-            <select value={filterCredito} onChange={(e) => setFilterCredito(e.target.value)} className={selectClass}>
+            <select
+              value={filterCredito}
+              onChange={(e) => setFilterCredito(e.target.value)}
+              className={selectClass}
+            >
               <option value="">Todo crédito</option>
-              {Object.entries(CREDITO_LABELS).map(([v, l]) => <option key={v} value={v}>{l}</option>)}
+              {Object.entries(CREDITO_LABELS).map(([v, l]) => (
+                <option key={v} value={v}>
+                  {l}
+                </option>
+              ))}
             </select>
             {hasFilters && (
               <button onClick={resetFilters} className="text-sm text-orange-500 underline px-1 shrink-0">
@@ -153,9 +165,10 @@ export function SellerLeadsPage() {
                 key={value}
                 onClick={() => toggleMunicipio(value)}
                 className={`px-3 py-1 rounded-full text-xs font-medium border transition-all
-                  ${filterMunicipios.includes(value)
-                    ? 'bg-orange-500 border-orange-500 text-white'
-                    : 'bg-white border-gray-200 text-gray-600 hover:border-orange-300'
+                  ${
+                    filterMunicipios.includes(value)
+                      ? 'bg-orange-500 border-orange-500 text-white'
+                      : 'bg-white border-gray-200 text-gray-600 hover:border-orange-300'
                   }`}
               >
                 {label}
@@ -192,20 +205,27 @@ export function SellerLeadsPage() {
                       className={`border-b border-gray-100 cursor-pointer hover:bg-orange-50 transition-colors
                         ${i % 2 === 0 ? 'bg-white' : 'bg-gray-50/50'}`}
                     >
-                      <td className="px-4 py-3 font-medium text-gray-900">{lead.nombre}</td>
+                      <td className="px-4 py-3 font-medium text-gray-900">
+                        {lead.archived ? '[Archivado] ' : ''}
+                        {lead.nombre}
+                      </td>
                       <td className="px-4 py-3 text-gray-600">{lead.whatsapp}</td>
-                      <td className="px-4 py-3 text-gray-500">{MUNICIPIO_LABELS[lead.municipio] ?? lead.municipio ?? '—'}</td>
-                      <td className="px-4 py-3 text-gray-500 text-xs">
-                        {lead.situacionCredito ? (CREDITO_LABELS[lead.situacionCredito] ?? lead.situacionCredito) : '—'}
+                      <td className="px-4 py-3 text-gray-500">
+                        {MUNICIPIO_LABELS[lead.municipio] ?? lead.municipio ?? '—'}
                       </td>
                       <td className="px-4 py-3 text-gray-500 text-xs">
-                        {lead.urgencia ?? '—'}
+                        {lead.situacionCredito
+                          ? (CREDITO_LABELS[lead.situacionCredito] ?? lead.situacionCredito)
+                          : '—'}
                       </td>
+                      <td className="px-4 py-3 text-gray-500 text-xs">{lead.urgencia ?? '—'}</td>
                       <td className="px-4 py-3">
                         <RedFlagsCell flags={lead.redFlags} />
                       </td>
                       <td className="px-4 py-3">
-                        <span className={`px-2 py-1 rounded-full text-xs font-medium ${STATUS_COLORS[lead.status] ?? 'bg-gray-100 text-gray-500'}`}>
+                        <span
+                          className={`px-2 py-1 rounded-full text-xs font-medium ${STATUS_COLORS[lead.status] ?? 'bg-gray-100 text-gray-500'}`}
+                        >
                           {STATUS_LABELS[lead.status] ?? lead.status}
                         </span>
                       </td>

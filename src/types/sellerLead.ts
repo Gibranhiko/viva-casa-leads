@@ -18,8 +18,8 @@ export type RedFlag =
 
 export interface SellerLead {
   id: string
-  createdAt: any
-  updatedAt: any
+  createdAt: unknown
+  updatedAt: unknown
   status: 'nuevo' | 'contactado' | 'en_proceso' | 'cerrado' | 'descartado'
 
   // Contacto

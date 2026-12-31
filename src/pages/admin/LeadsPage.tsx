@@ -6,7 +6,6 @@ import imagotipo from '@/assets/imagotipo.png'
 import { MUNICIPIOS_MTY, MUNICIPIO_LABELS } from '@/lib/municipios'
 import { AdminMenu } from '@/components/admin/AdminMenu'
 
-
 const STATUS_COLORS: Record<string, string> = {
   nuevo: 'bg-blue-100 text-blue-700',
   contactado: 'bg-yellow-100 text-yellow-700',
@@ -43,12 +42,12 @@ export function LeadsPage() {
   const [filterCredito, setFilterCredito] = useState('')
   const [filterZonas, setFilterZonas] = useState<string[]>([])
 
-  useEffect(() => { loadInitial() }, [loadInitial])
+  useEffect(() => {
+    void Promise.resolve().then(loadInitial)
+  }, [loadInitial])
 
   const toggleZona = (zona: string) => {
-    setFilterZonas((prev) =>
-      prev.includes(zona) ? prev.filter((z) => z !== zona) : [...prev, zona]
-    )
+    setFilterZonas((prev) => (prev.includes(zona) ? prev.filter((z) => z !== zona) : [...prev, zona]))
   }
 
   const filtered = useMemo(() => {
@@ -56,16 +55,18 @@ export function LeadsPage() {
     if (filterCredito) result = result.filter((l) => l.tipoCredito === filterCredito)
     if (filterZonas.length > 0)
       result = result.filter((l) => filterZonas.some((z) => (l.zonasInteres as string[]).includes(z)))
-    if (search)
-      result = result.filter((l) => l.nombre.toLowerCase().includes(search.toLowerCase()))
+    if (search) result = result.filter((l) => l.nombre.toLowerCase().includes(search.toLowerCase()))
     return result
   }, [leads, filterCredito, filterZonas, search])
 
   const resetFilters = () => {
-    setFilterCredito(''); setFilterZonas([]); setSearch('')
+    setFilterCredito('')
+    setFilterZonas([])
+    setSearch('')
   }
 
-  const selectClass = "border border-gray-200 rounded-lg px-3 py-2 text-sm outline-none focus:border-orange-400 bg-white"
+  const selectClass =
+    'border border-gray-200 rounded-lg px-3 py-2 text-sm outline-none focus:border-orange-400 bg-white'
 
   return (
     <div className="min-h-screen bg-gray-50">
@@ -74,9 +75,7 @@ export function LeadsPage() {
         <div className="flex items-center gap-2">
           <img src={imagotipo} alt="Viva Casa" className="h-8 object-contain" />
           <div className="flex items-center gap-1 bg-gray-100 rounded-lg p-1">
-            <button
-              className="px-3 py-1.5 text-xs font-medium rounded-md bg-white text-orange-600 shadow-sm"
-            >
+            <button className="px-3 py-1.5 text-xs font-medium rounded-md bg-white text-orange-600 shadow-sm">
               Compradores
             </button>
             <button
@@ -102,7 +101,7 @@ export function LeadsPage() {
             onClick={() => exportToCSV(filtered)}
             className="text-sm bg-gray-100 hover:bg-gray-200 text-gray-700 font-medium px-3 py-2 rounded-lg transition-colors"
           >
-            Exportar CSV
+            CSV sin contactos
           </button>
         </div>
 
@@ -116,9 +115,17 @@ export function LeadsPage() {
               placeholder="Buscar por nombre..."
               className="border border-gray-200 rounded-lg px-3 py-2 text-sm outline-none focus:border-orange-400 min-w-44"
             />
-            <select value={filterCredito} onChange={(e) => setFilterCredito(e.target.value)} className={selectClass}>
+            <select
+              value={filterCredito}
+              onChange={(e) => setFilterCredito(e.target.value)}
+              className={selectClass}
+            >
               <option value="">Todos los créditos</option>
-              {Object.entries(CREDITO_LABELS).map(([v, l]) => <option key={v} value={v}>{l}</option>)}
+              {Object.entries(CREDITO_LABELS).map(([v, l]) => (
+                <option key={v} value={v}>
+                  {l}
+                </option>
+              ))}
             </select>
             {(filterCredito || filterZonas.length > 0 || search) && (
               <button onClick={resetFilters} className="text-sm text-orange-500 underline px-1">
@@ -134,9 +141,10 @@ export function LeadsPage() {
                 key={value}
                 onClick={() => toggleZona(value)}
                 className={`px-3 py-1 rounded-full text-xs font-medium border transition-all
-                  ${filterZonas.includes(value)
-                    ? 'bg-orange-500 border-orange-500 text-white'
-                    : 'bg-white border-gray-200 text-gray-600 hover:border-orange-300'
+                  ${
+                    filterZonas.includes(value)
+                      ? 'bg-orange-500 border-orange-500 text-white'
+                      : 'bg-white border-gray-200 text-gray-600 hover:border-orange-300'
                   }`}
               >
                 {label}
@@ -171,16 +179,23 @@ export function LeadsPage() {
                       className={`border-b border-gray-100 cursor-pointer hover:bg-orange-50 transition-colors
                         ${i % 2 === 0 ? 'bg-white' : 'bg-gray-50/50'}`}
                     >
-                      <td className="px-4 py-3 font-medium text-gray-900">{lead.nombre}</td>
+                      <td className="px-4 py-3 font-medium text-gray-900">
+                        {lead.archived ? '[Archivado] ' : ''}
+                        {lead.nombre}
+                      </td>
                       <td className="px-4 py-3 text-gray-600">{lead.whatsapp}</td>
                       <td className="px-4 py-3 text-gray-500 text-xs">
-                        {(lead.zonasInteres as string[])
-                          .map((z) => ZONA_LABELS[z] ?? z)
-                          .join(', ') || '—'}
+                        {(lead.zonasInteres as string[]).map((z) => ZONA_LABELS[z] ?? z).join(', ') ||
+                          '—'}
                       </td>
-                      <td className="px-4 py-3 text-gray-600">{CREDITO_LABELS[lead.tipoCredito] ?? lead.tipoCredito}</td>
+                      <td className="px-4 py-3 text-gray-600">
+                        {CREDITO_LABELS[lead.tipoCredito] ??
+                          String(lead.pago || lead.tipoCredito || 'Por definir')}
+                      </td>
                       <td className="px-4 py-3">
-                        <span className={`px-2 py-1 rounded-full text-xs font-medium ${STATUS_COLORS[lead.status] ?? 'bg-gray-100 text-gray-500'}`}>
+                        <span
+                          className={`px-2 py-1 rounded-full text-xs font-medium ${STATUS_COLORS[lead.status] ?? 'bg-gray-100 text-gray-500'}`}
+                        >
                           {STATUS_LABELS[lead.status] ?? lead.status}
                         </span>
                       </td>
@@ -202,9 +217,7 @@ export function LeadsPage() {
             >
               {loadingMore ? 'Cargando...' : 'Cargar más leads'}
             </button>
-            <p className="text-xs text-gray-400">
-              {leads.length} leads cargados
-            </p>
+            <p className="text-xs text-gray-400">{leads.length} leads cargados</p>
           </div>
         )}
       </div>

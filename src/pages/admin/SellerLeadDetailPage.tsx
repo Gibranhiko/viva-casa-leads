@@ -1,12 +1,11 @@
+import { archive, update, getRow, failed } from '@/lib/contacts'
+import { api } from '@/lib/api'
+import { compress } from '@/lib/photos'
+import type { SellerLeadEditable } from '@/lib/sellerEdit'
 import { useEffect, useState, useCallback } from 'react'
 import { useParams, useNavigate } from 'react-router'
-import { doc, getDoc } from 'firebase/firestore'
-import { db } from '@/lib/firebase'
-import { getImageUrl, uploadSellerPhoto, deleteStorageFile } from '@/lib/storage'
-import { updateSellerLeadStatus, updateSellerLead, deleteSellerLead } from '@/lib/firestore'
-import type { SellerLeadEditable } from '@/lib/firestore'
 import type { RedFlag } from '@/types/sellerLead'
-import { calcularRedFlags } from '@/store/useSellerFormStore'
+import { calcularRedFlags } from '@/lib/redFlags'
 import { MUNICIPIOS_MTY } from '@/lib/municipios'
 import { ConfirmDeleteModal } from '@/components/admin/ConfirmDeleteModal'
 import { MultiPhotoPicker } from '@/components/form/MultiPhotoPicker'
@@ -18,43 +17,135 @@ const MAX_PHOTOS = 5
 const STATUS_OPTIONS = ['nuevo', 'contactado', 'en_proceso', 'cerrado', 'descartado']
 
 const URGENCIA_OPTIONS = [
-  { value: 'urgente',    label: 'Urgente' },
-  { value: '3_meses',   label: 'En 3 meses' },
+  { value: 'urgente', label: 'Urgente' },
+  { value: '3_meses', label: 'En 3 meses' },
   { value: 'sin_prisa', label: 'Sin prisa' },
 ]
 
-const RED_FLAG_META: Record<RedFlag, { label: string; description: string; color: 'red' | 'yellow' | 'gold' }> = {
-  cfe_inactivo:                    { label: 'CFE inactivo',                 description: 'La luz no está activa. No está dada de alta o fue cortada.',                            color: 'yellow' },
-  servicios_con_adeudo:            { label: 'Servicios con adeudo/cortados', description: 'Luz, agua o gas con adeudo, o agua cortada (SADM/SAPASA). Verificar monto antes de cerrar.', color: 'yellow' },
-  escrituras_otro_nombre:          { label: 'Escrituras en otro nombre',    description: 'Las escrituras no están a nombre del vendedor. Requiere trámites adicionales.',            color: 'red'    },
-  sin_escrituras:                  { label: 'Sin escrituras',               description: 'La propiedad no está escriturada. Requiere regularización antes de vender.',               color: 'red'    },
-  multiple_duenos:                 { label: 'Múltiples dueños',             description: 'Todos los propietarios deben estar presentes o representados para firmar.',                 color: 'yellow' },
-  duenos_no_disponibles:           { label: 'Dueño no disponible',          description: 'Algún propietario no puede participar en el proceso. Puede retrasar la venta.',            color: 'red'    },
-  intestado:                       { label: 'Dueño fallecido',              description: 'Requiere trámite de sucesión (intestado o testamentario) antes de escriturar.',            color: 'red'    },
-  hipoteca_activa:                 { label: 'Hipoteca activa',              description: 'Existe una hipoteca bancaria que debe liquidarse con el producto de la venta.',            color: 'yellow' },
-  propiedad_invadida:              { label: 'Propiedad invadida',           description: 'La propiedad tiene invasores. Requiere recuperación legal antes de la venta.',             color: 'red'    },
-  inquilinos_presentes:            { label: 'Rentada con inquilinos',       description: 'Hay inquilinos. Requiere desalojo o acuerdo para poder entregar la propiedad.',            color: 'yellow' },
-  predial_insoluto:                { label: 'Predial con adeudo',           description: 'El predial no está al corriente. Debe regularizarse para poder escriturar.',               color: 'yellow' },
-  estado_civil_divorciado:         { label: 'Divorciado/a',                 description: 'Verificar que la sociedad conyugal esté liquidada o que no aplique en esta propiedad.',   color: 'yellow' },
-  cancelacion_infonavit_pendiente: { label: 'Cancelación INFONAVIT pend.',  description: 'El crédito INFONAVIT fue pagado pero no cancelado en el Registro Público. Trámite extra.', color: 'yellow' },
-  cuotas_condominio_adeudo:        { label: 'Adeudo de mantenimiento',      description: 'Tiene cuotas de condominio sin pagar. Puede bloquear la escrituración.',                  color: 'yellow' },
-  propiedad_deteriorada:           { label: 'Propiedad deteriorada',        description: 'El estado físico puede impedir una valuación INFONAVIT o banco. Afecta precio.',          color: 'red'    },
-  cesion_infonavit_interes:        { label: 'Interés en cesión INFONAVIT',  description: 'El vendedor quiere ceder su crédito INFONAVIT activo. Oportunidad de negocio.',           color: 'gold'   },
+const RED_FLAG_META: Record<
+  RedFlag,
+  { label: string; description: string; color: 'red' | 'yellow' | 'gold' }
+> = {
+  cfe_inactivo: {
+    label: 'CFE inactivo',
+    description: 'La luz no está activa. No está dada de alta o fue cortada.',
+    color: 'yellow',
+  },
+  servicios_con_adeudo: {
+    label: 'Servicios con adeudo/cortados',
+    description:
+      'Luz, agua o gas con adeudo, o agua cortada (SADM/SAPASA). Verificar monto antes de cerrar.',
+    color: 'yellow',
+  },
+  escrituras_otro_nombre: {
+    label: 'Escrituras en otro nombre',
+    description: 'Las escrituras no están a nombre del vendedor. Requiere trámites adicionales.',
+    color: 'red',
+  },
+  sin_escrituras: {
+    label: 'Sin escrituras',
+    description: 'La propiedad no está escriturada. Requiere regularización antes de vender.',
+    color: 'red',
+  },
+  multiple_duenos: {
+    label: 'Múltiples dueños',
+    description: 'Todos los propietarios deben estar presentes o representados para firmar.',
+    color: 'yellow',
+  },
+  duenos_no_disponibles: {
+    label: 'Dueño no disponible',
+    description: 'Algún propietario no puede participar en el proceso. Puede retrasar la venta.',
+    color: 'red',
+  },
+  intestado: {
+    label: 'Dueño fallecido',
+    description: 'Requiere trámite de sucesión (intestado o testamentario) antes de escriturar.',
+    color: 'red',
+  },
+  hipoteca_activa: {
+    label: 'Hipoteca activa',
+    description: 'Existe una hipoteca bancaria que debe liquidarse con el producto de la venta.',
+    color: 'yellow',
+  },
+  propiedad_invadida: {
+    label: 'Propiedad invadida',
+    description: 'La propiedad tiene invasores. Requiere recuperación legal antes de la venta.',
+    color: 'red',
+  },
+  inquilinos_presentes: {
+    label: 'Rentada con inquilinos',
+    description: 'Hay inquilinos. Requiere desalojo o acuerdo para poder entregar la propiedad.',
+    color: 'yellow',
+  },
+  predial_insoluto: {
+    label: 'Predial con adeudo',
+    description: 'El predial no está al corriente. Debe regularizarse para poder escriturar.',
+    color: 'yellow',
+  },
+  estado_civil_divorciado: {
+    label: 'Divorciado/a',
+    description: 'Verificar que la sociedad conyugal esté liquidada o que no aplique en esta propiedad.',
+    color: 'yellow',
+  },
+  cancelacion_infonavit_pendiente: {
+    label: 'Cancelación INFONAVIT pend.',
+    description:
+      'El crédito INFONAVIT fue pagado pero no cancelado en el Registro Público. Trámite extra.',
+    color: 'yellow',
+  },
+  cuotas_condominio_adeudo: {
+    label: 'Adeudo de mantenimiento',
+    description: 'Tiene cuotas de condominio sin pagar. Puede bloquear la escrituración.',
+    color: 'yellow',
+  },
+  propiedad_deteriorada: {
+    label: 'Propiedad deteriorada',
+    description: 'El estado físico puede impedir una valuación INFONAVIT o banco. Afecta precio.',
+    color: 'red',
+  },
+  cesion_infonavit_interes: {
+    label: 'Interés en cesión INFONAVIT',
+    description: 'El vendedor quiere ceder su crédito INFONAVIT activo. Oportunidad de negocio.',
+    color: 'gold',
+  },
 }
 
 function RedFlagBadge({ flag }: { flag: RedFlag }) {
   const meta = RED_FLAG_META[flag]
-  const colorClass = meta.color === 'red'
-    ? 'bg-red-50 border-red-200 text-red-700'
-    : meta.color === 'gold'
-    ? 'bg-amber-50 border-amber-200 text-amber-700'
-    : 'bg-yellow-50 border-yellow-200 text-yellow-700'
-  const icon = meta.color === 'gold'
-    ? <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor"><path d="M12 2l3.09 6.26L22 9.27l-5 4.87 1.18 6.88L12 17.77l-6.18 3.25L7 14.14 2 9.27l6.91-1.01L12 2z"/></svg>
-    : <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M10.29 3.86L1.82 18a2 2 0 001.71 3h16.94a2 2 0 001.71-3L13.71 3.86a2 2 0 00-3.42 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>
+  if (!meta) return null
+  const colorClass =
+    meta.color === 'red'
+      ? 'bg-red-50 border-red-200 text-red-700'
+      : meta.color === 'gold'
+        ? 'bg-amber-50 border-amber-200 text-amber-700'
+        : 'bg-yellow-50 border-yellow-200 text-yellow-700'
+  const icon =
+    meta.color === 'gold' ? (
+      <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor">
+        <path d="M12 2l3.09 6.26L22 9.27l-5 4.87 1.18 6.88L12 17.77l-6.18 3.25L7 14.14 2 9.27l6.91-1.01L12 2z" />
+      </svg>
+    ) : (
+      <svg
+        width="14"
+        height="14"
+        viewBox="0 0 24 24"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="2"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      >
+        <path d="M10.29 3.86L1.82 18a2 2 0 001.71 3h16.94a2 2 0 001.71-3L13.71 3.86a2 2 0 00-3.42 0z" />
+        <line x1="12" y1="9" x2="12" y2="13" />
+        <line x1="12" y1="17" x2="12.01" y2="17" />
+      </svg>
+    )
   return (
     <div className={`border rounded-xl p-3 ${colorClass}`}>
-      <p className="text-sm font-semibold flex items-center gap-1.5">{icon}{meta.label}</p>
+      <p className="text-sm font-semibold flex items-center gap-1.5">
+        {icon}
+        {meta.label}
+      </p>
       <p className="text-xs mt-1 opacity-75">{meta.description}</p>
     </div>
   )
@@ -70,7 +161,13 @@ function Section({ title, children }: { title: string; children: React.ReactNode
 }
 
 function Field({ label, value }: { label: string; value: unknown }) {
-  if (value === null || value === undefined || value === '' || (Array.isArray(value) && value.length === 0)) return null
+  if (
+    value === null ||
+    value === undefined ||
+    value === '' ||
+    (Array.isArray(value) && value.length === 0)
+  )
+    return null
   const display = Array.isArray(value) ? value.join(', ') : String(value)
   return (
     <div>
@@ -127,7 +224,9 @@ function EditSelect({
       >
         {nullable && <option value="">Sin especificar</option>}
         {options.map((o) => (
-          <option key={o.value} value={o.value}>{o.label}</option>
+          <option key={o.value} value={o.value}>
+            {o.label}
+          </option>
         ))}
       </select>
     </div>
@@ -135,6 +234,8 @@ function EditSelect({
 }
 
 interface SellerDetail {
+  archived?: boolean
+  fuente?: string
   id: string
   nombre: string
   whatsapp: string
@@ -225,38 +326,45 @@ export function SellerLeadDetailPage() {
 
   useEffect(() => {
     if (!id) return
-    getDoc(doc(db, 'seller-leads', id)).then(async (snap) => {
-      if (snap.exists()) {
-        const data = snap.data()
-        const detail: SellerDetail = {
+    let active = true
+    getRow<SellerDetail>('sell', id)
+      .then(async (data) => {
+        if (!active) return
+        setLead({
           ...data,
-          id: snap.id,
-          fotoPaths: data.fotoPaths ?? [],
-          redFlags: data.redFlags ?? [],
-          createdAt: data.createdAt?.toDate() ?? new Date(),
-        } as unknown as SellerDetail
-        setLead(detail)
-
-        if (detail.fotoPaths.length > 0) {
-          const resolved = await Promise.all(
-            detail.fotoPaths.map(async (p) => {
-              const url = await getImageUrl(p).catch(() => '')
-              return url ? { path: p, url } : null
-            })
-          )
-          setPhotos(resolved.filter(Boolean) as { path: string; url: string }[])
+          redFlags: Array.isArray(data.redFlags)
+            ? data.redFlags.filter((f) => Object.hasOwn(RED_FLAG_META, f))
+            : [],
+          fotoPaths: Array.isArray(data.fotoPaths) ? data.fotoPaths : [],
+        })
+        setLoading(false)
+        if (!data.archived && data.fotoPaths?.length) {
+          const images = await api<{ path: string; src: string }[]>('pictures', { id, kind: 'sell' })
+          if (active) setPhotos(images.map((x) => ({ path: x.path, url: x.src })))
         }
-      }
-      setLoading(false)
-    })
+      })
+      .catch(() => {
+        if (active) {
+          failed()
+          setLoading(false)
+        }
+      })
+    return () => {
+      active = false
+    }
   }, [id])
 
   const handleStatusChange = async (status: string) => {
     if (!id || !lead) return
     setUpdatingStatus(true)
-    await updateSellerLeadStatus(id, status)
-    setLead({ ...lead, status })
-    setUpdatingStatus(false)
+    try {
+      await update('sell', id, { status })
+      setLead({ ...lead, status })
+    } catch {
+      failed()
+    } finally {
+      setUpdatingStatus(false)
+    }
   }
 
   const cancelEdit = useCallback(() => {
@@ -306,49 +414,55 @@ export function SellerLeadDetailPage() {
     if (!id || !lead) return
     setSaving(true)
     try {
-      let newFotoPaths = lead.fotoPaths
-
-      if (pendingFiles.length > 0) {
-        setUploadingPhotos(true)
-        // Borrar primero los paths viejos, luego subir
-        await Promise.allSettled(lead.fotoPaths.map((p) => deleteStorageFile(p)))
-        const uploadedPaths = await Promise.all(
-          pendingFiles.map((file, i) => uploadSellerPhoto(file, id, i + 1))
-        )
-        const resolved = await Promise.all(
-          uploadedPaths.map(async (p) => {
-            const url = await getImageUrl(p).catch(() => '')
-            return url ? { path: p, url } : null
-          })
-        )
-        setPhotos(resolved.filter(Boolean) as { path: string; url: string }[])
-        newFotoPaths = uploadedPaths
-        setPendingFiles([])
-        setUploadingPhotos(false)
+      const patch: Partial<SellerLeadEditable> = {
+        ...editData,
+        redFlags: calcularRedFlags({ ...lead, ...editData }),
       }
-
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      const newRedFlags = calcularRedFlags({ ...lead, ...editData } as any)
-      const dataToSave = { ...editData, fotoPaths: newFotoPaths, redFlags: newRedFlags }
-      await updateSellerLead(id, dataToSave)
-      setLead({ ...lead, ...dataToSave, redFlags: newRedFlags })
+      delete patch.fotoPaths
+      const images: string[] = []
+      setUploadingPhotos(!!pendingFiles.length)
+      for (const f of pendingFiles) images.push(await compress(f))
+      await update('sell', id, patch, images.length ? images : undefined)
+      location.reload()
+    } catch {
+      failed()
     } finally {
       setSaving(false)
-      setEditing(false)
+      setUploadingPhotos(false)
     }
   }
 
   const handleDelete = async () => {
     if (!id || !lead) return
     setDeleting(true)
-    if (lead.fotoPaths.length > 0) {
-      await Promise.allSettled(lead.fotoPaths.map((p) => deleteStorageFile(p)))
+    try {
+      await archive('sell', id)
+      navigate('/admin/vendedores')
+    } catch {
+      failed()
+    } finally {
+      setDeleting(false)
     }
-    await deleteSellerLead(id)
-    navigate('/admin/vendedores')
   }
 
   if (loading) return <DetailSkeleton />
+  if (lead?.archived)
+    return (
+      <div className="p-12 text-center">
+        <h1>Registro archivado</h1>
+        <button
+          className="p-4 text-orange-700"
+          onClick={() =>
+            archive('sell', lead.id, false)
+              .then(() => location.reload())
+              .catch(failed)
+          }
+        >
+          Restaurar
+        </button>
+        <button onClick={() => navigate(-1)}>Volver</button>
+      </div>
+    )
   if (!lead) return <div className="p-12 text-center text-gray-400">Lead no encontrado</div>
 
   const warningFlags = lead.redFlags.filter((f: RedFlag) => f !== 'cesion_infonavit_interes')
@@ -367,7 +481,9 @@ export function SellerLeadDetailPage() {
             >
               Cancelar
             </button>
-            <h1 className="font-bold text-gray-900 flex-1 truncate">{editData.nombre || 'Sin nombre'}</h1>
+            <h1 className="font-bold text-gray-900 flex-1 truncate">
+              {editData.nombre || 'Sin nombre'}
+            </h1>
             <button
               onClick={handleSave}
               disabled={saving}
@@ -378,7 +494,10 @@ export function SellerLeadDetailPage() {
           </>
         ) : (
           <>
-            <button onClick={() => navigate('/admin/vendedores')} className="text-gray-400 hover:text-gray-600 transition-colors">
+            <button
+              onClick={() => navigate('/admin/vendedores')}
+              className="text-gray-400 hover:text-gray-600 transition-colors"
+            >
               ← Volver
             </button>
             <h1 className="font-bold text-gray-900 flex-1 truncate">{lead.nombre}</h1>
@@ -393,7 +512,7 @@ export function SellerLeadDetailPage() {
                 onClick={() => setShowDelete(true)}
                 className="text-red-400 hover:text-red-600 transition-colors text-sm font-medium"
               >
-                Eliminar
+                Archivar
               </button>
             </div>
           </>
@@ -401,7 +520,6 @@ export function SellerLeadDetailPage() {
       </div>
 
       <div className="max-w-2xl mx-auto px-4 py-6 flex flex-col gap-4">
-
         {/* Acciones rápidas */}
         {!editing && (
           <div className="flex gap-2 flex-wrap">
@@ -426,9 +544,13 @@ export function SellerLeadDetailPage() {
 
         {/* Red flags */}
         {!editing && lead.redFlags.length > 0 && (
-          <Section title={`Alertas (${warningFlags.length} advertencia${warningFlags.length !== 1 ? 's' : ''}${cesionFlag ? ' · 1 oportunidad' : ''})`}>
+          <Section
+            title={`Alertas (${warningFlags.length} advertencia${warningFlags.length !== 1 ? 's' : ''}${cesionFlag ? ' · 1 oportunidad' : ''})`}
+          >
             {cesionFlag && <RedFlagBadge flag="cesion_infonavit_interes" />}
-            {warningFlags.map((f) => <RedFlagBadge key={f} flag={f} />)}
+            {warningFlags.map((f) => (
+              <RedFlagBadge key={f} flag={f} />
+            ))}
           </Section>
         )}
 
@@ -442,9 +564,10 @@ export function SellerLeadDetailPage() {
                   onClick={() => handleStatusChange(s)}
                   disabled={updatingStatus || lead.status === s}
                   className={`px-4 py-2.5 min-h-[44px] rounded-xl text-sm font-medium border-2 transition-all
-                    ${lead.status === s
-                      ? 'border-orange-500 bg-orange-50 text-orange-700'
-                      : 'border-gray-200 text-gray-600 hover:border-orange-300'
+                    ${
+                      lead.status === s
+                        ? 'border-orange-500 bg-orange-50 text-orange-700'
+                        : 'border-gray-200 text-gray-600 hover:border-orange-300'
                     }`}
                 >
                   {s.replace(/_/g, ' ').replace(/^\w/, (c) => c.toUpperCase())}
@@ -456,11 +579,26 @@ export function SellerLeadDetailPage() {
 
         {/* Contacto */}
         <Section title="Contacto">
+          <Field label="Origen" value={lead.fuente} />
           {editing ? (
             <>
-              <EditField label="Nombre" value={editData.nombre} onChange={(v) => setEditData({ ...editData, nombre: v })} />
-              <EditField label="WhatsApp (10 dígitos)" value={editData.whatsapp} onChange={(v) => setEditData({ ...editData, whatsapp: v })} type="tel" />
-              <EditField label="Email" value={editData.email ?? ''} onChange={(v) => setEditData({ ...editData, email: v || null })} type="email" />
+              <EditField
+                label="Nombre"
+                value={editData.nombre}
+                onChange={(v) => setEditData({ ...editData, nombre: v })}
+              />
+              <EditField
+                label="WhatsApp (10 dígitos)"
+                value={editData.whatsapp}
+                onChange={(v) => setEditData({ ...editData, whatsapp: v })}
+                type="tel"
+              />
+              <EditField
+                label="Email"
+                value={editData.email ?? ''}
+                onChange={(v) => setEditData({ ...editData, email: v || null })}
+                type="email"
+              />
             </>
           ) : (
             <>
@@ -485,32 +623,67 @@ export function SellerLeadDetailPage() {
                 >
                   <option value="">Seleccionar...</option>
                   {MUNICIPIOS_MTY.map((m) => (
-                    <option key={m.value} value={m.value}>{m.label}</option>
+                    <option key={m.value} value={m.value}>
+                      {m.label}
+                    </option>
                   ))}
                 </select>
               </div>
-              <EditField label="Fraccionamiento / Colonia" value={editData.fraccionamiento} onChange={(v) => setEditData({ ...editData, fraccionamiento: v })} />
-              <EditField label="Calle" value={editData.calle} onChange={(v) => setEditData({ ...editData, calle: v })} />
-              <EditField label="Código postal" value={editData.cp} onChange={(v) => setEditData({ ...editData, cp: v })} />
-              <EditSelect label="Tipo de propiedad" value={editData.tipoPropiedad} onChange={(v) => setEditData({ ...editData, tipoPropiedad: v })}
+              <EditField
+                label="Fraccionamiento / Colonia"
+                value={editData.fraccionamiento}
+                onChange={(v) => setEditData({ ...editData, fraccionamiento: v })}
+              />
+              <EditField
+                label="Calle"
+                value={editData.calle}
+                onChange={(v) => setEditData({ ...editData, calle: v })}
+              />
+              <EditField
+                label="Código postal"
+                value={editData.cp}
+                onChange={(v) => setEditData({ ...editData, cp: v })}
+              />
+              <EditSelect
+                label="Tipo de propiedad"
+                value={editData.tipoPropiedad}
+                onChange={(v) => setEditData({ ...editData, tipoPropiedad: v })}
                 options={[
+                  ...['Casa', 'Departamento', 'Terreno', 'Otro'].map((value) => ({
+                    value,
+                    label: value,
+                  })),
                   { value: 'fracc_privado', label: 'Fracc. privado' },
                   { value: 'fracc_abierto', label: 'Fracc. abierto' },
                   { value: 'departamento', label: 'Departamento' },
                   { value: 'terreno', label: 'Terreno' },
                 ]}
               />
-              <EditSelect label="Recámaras" value={editData.recamaras} onChange={(v) => setEditData({ ...editData, recamaras: v })}
+              <EditSelect
+                label="Recámaras"
+                value={editData.recamaras}
+                onChange={(v) => setEditData({ ...editData, recamaras: v })}
                 options={[
-                  { value: '1', label: '1' }, { value: '2', label: '2' }, { value: '3', label: '3' }, { value: '4+', label: '4+' },
+                  { value: '1', label: '1' },
+                  { value: '2', label: '2' },
+                  { value: '3', label: '3' },
+                  { value: '4+', label: '4+' },
                 ]}
               />
-              <EditSelect label="Baños" value={editData.banos} onChange={(v) => setEditData({ ...editData, banos: v })}
+              <EditSelect
+                label="Baños"
+                value={editData.banos}
+                onChange={(v) => setEditData({ ...editData, banos: v })}
                 options={[
-                  { value: '1', label: '1' }, { value: '2', label: '2' }, { value: '3+', label: '3+' },
+                  { value: '1', label: '1' },
+                  { value: '2', label: '2' },
+                  { value: '3+', label: '3+' },
                 ]}
               />
-              <EditSelect label="M² de construcción" value={editData.m2Construccion} onChange={(v) => setEditData({ ...editData, m2Construccion: v })}
+              <EditSelect
+                label="M² de construcción"
+                value={editData.m2Construccion}
+                onChange={(v) => setEditData({ ...editData, m2Construccion: v })}
                 options={[
                   { value: 'menos_60', label: 'Menos de 60 m²' },
                   { value: '60_90', label: '60–90 m²' },
@@ -519,7 +692,10 @@ export function SellerLeadDetailPage() {
                   { value: 'no_se', label: 'No sé' },
                 ]}
               />
-              <EditSelect label="Antigüedad" value={editData.antiguedad} onChange={(v) => setEditData({ ...editData, antiguedad: v })}
+              <EditSelect
+                label="Antigüedad"
+                value={editData.antiguedad}
+                onChange={(v) => setEditData({ ...editData, antiguedad: v })}
                 options={[
                   { value: 'menos_5', label: 'Menos de 5 años' },
                   { value: '5_15', label: '5–15 años' },
@@ -547,10 +723,17 @@ export function SellerLeadDetailPage() {
 
         {/* Fotos */}
         {(photos.length > 0 || editing) && (
-          <Section title={editing
-            ? pendingFiles.length > 0 ? `Fotos nuevas (${pendingFiles.length}/${MAX_PHOTOS})` : photos.length > 0 ? `Fotos actuales (${photos.length})` : 'Fotos'
-            : `Fotos (${photos.length})`
-          }>
+          <Section
+            title={
+              editing
+                ? pendingFiles.length > 0
+                  ? `Fotos nuevas (${pendingFiles.length}/${MAX_PHOTOS})`
+                  : photos.length > 0
+                    ? `Fotos actuales (${photos.length})`
+                    : 'Fotos'
+                : `Fotos (${photos.length})`
+            }
+          >
             {editing ? (
               <MultiPhotoPicker
                 files={pendingFiles}
@@ -579,7 +762,10 @@ export function SellerLeadDetailPage() {
         <Section title="Situación de la propiedad">
           {editing ? (
             <>
-              <EditSelect label="Ocupación" value={editData.ocupacion} onChange={(v) => setEditData({ ...editData, ocupacion: v })}
+              <EditSelect
+                label="Ocupación"
+                value={editData.ocupacion}
+                onChange={(v) => setEditData({ ...editData, ocupacion: v })}
                 options={[
                   { value: 'habitada', label: 'Habitada (por el dueño)' },
                   { value: 'rentada', label: 'Rentada' },
@@ -587,35 +773,50 @@ export function SellerLeadDetailPage() {
                   { value: 'invadida', label: 'Invadida' },
                 ]}
               />
-              <EditSelect label="Luz (CFE)" value={editData.luzEstado} onChange={(v) => setEditData({ ...editData, luzEstado: v })}
+              <EditSelect
+                label="Luz (CFE)"
+                value={editData.luzEstado}
+                onChange={(v) => setEditData({ ...editData, luzEstado: v })}
                 options={[
                   { value: 'activo', label: 'Activo' },
                   { value: 'adeudo', label: 'Con adeudo' },
                   { value: 'inactivo', label: 'Inactivo / Cortado' },
                 ]}
               />
-              <EditSelect label="Agua" value={editData.aguaEstado} onChange={(v) => setEditData({ ...editData, aguaEstado: v })}
+              <EditSelect
+                label="Agua"
+                value={editData.aguaEstado}
+                onChange={(v) => setEditData({ ...editData, aguaEstado: v })}
                 options={[
                   { value: 'activo', label: 'Activo' },
                   { value: 'adeudo', label: 'Con adeudo' },
                   { value: 'inactivo', label: 'Inactivo / Cortado' },
                 ]}
               />
-              <EditSelect label="Gas" value={editData.gasEstado} onChange={(v) => setEditData({ ...editData, gasEstado: v })}
+              <EditSelect
+                label="Gas"
+                value={editData.gasEstado}
+                onChange={(v) => setEditData({ ...editData, gasEstado: v })}
                 options={[
                   { value: 'activo', label: 'Activo' },
                   { value: 'adeudo', label: 'Con adeudo' },
                   { value: 'inactivo', label: 'Inactivo / Cortado' },
                 ]}
               />
-              <EditSelect label="Predial" value={editData.predialAlCorriente} onChange={(v) => setEditData({ ...editData, predialAlCorriente: v })}
+              <EditSelect
+                label="Predial"
+                value={editData.predialAlCorriente}
+                onChange={(v) => setEditData({ ...editData, predialAlCorriente: v })}
                 options={[
                   { value: 'si', label: 'Al corriente' },
                   { value: 'no', label: 'Con adeudo' },
                   { value: 'no_se', label: 'No sé' },
                 ]}
               />
-              <EditSelect label="Cuotas de condominio" value={editData.cuotasCondominio} onChange={(v) => setEditData({ ...editData, cuotasCondominio: v })}
+              <EditSelect
+                label="Cuotas de condominio"
+                value={editData.cuotasCondominio}
+                onChange={(v) => setEditData({ ...editData, cuotasCondominio: v })}
                 options={[
                   { value: 'al_corriente', label: 'Al corriente' },
                   { value: 'con_adeudo', label: 'Con adeudo' },
@@ -639,7 +840,10 @@ export function SellerLeadDetailPage() {
         <Section title="Propietario">
           {editing ? (
             <>
-              <EditSelect label="Estado civil" value={editData.estadoCivil} onChange={(v) => setEditData({ ...editData, estadoCivil: v })}
+              <EditSelect
+                label="Estado civil"
+                value={editData.estadoCivil}
+                onChange={(v) => setEditData({ ...editData, estadoCivil: v })}
                 options={[
                   { value: 'soltero', label: 'Soltero/a' },
                   { value: 'casado', label: 'Casado/a' },
@@ -647,14 +851,20 @@ export function SellerLeadDetailPage() {
                   { value: 'viudo', label: 'Viudo/a' },
                 ]}
               />
-              <EditSelect label="Escrituras" value={editData.tieneEscrituras} onChange={(v) => setEditData({ ...editData, tieneEscrituras: v })}
+              <EditSelect
+                label="Escrituras"
+                value={editData.tieneEscrituras}
+                onChange={(v) => setEditData({ ...editData, tieneEscrituras: v })}
                 options={[
                   { value: 'propias', label: 'Sí, a mi nombre' },
                   { value: 'otro_nombre', label: 'Sí, en otro nombre' },
                   { value: 'no_tiene', label: 'No tiene escrituras' },
                 ]}
               />
-              <EditSelect label="Número de dueños" value={editData.numeroDuenos} onChange={(v) => setEditData({ ...editData, numeroDuenos: v })}
+              <EditSelect
+                label="Número de dueños"
+                value={editData.numeroDuenos}
+                onChange={(v) => setEditData({ ...editData, numeroDuenos: v })}
                 options={[
                   { value: 'solo_yo', label: 'Solo yo' },
                   { value: 'pareja', label: 'Mi pareja y yo' },
@@ -662,7 +872,10 @@ export function SellerLeadDetailPage() {
                   { value: 'no_se', label: 'No sé' },
                 ]}
               />
-              <EditSelect label="Disponibilidad de dueños" value={editData.duenosDisponibles} onChange={(v) => setEditData({ ...editData, duenosDisponibles: v })}
+              <EditSelect
+                label="Disponibilidad de dueños"
+                value={editData.duenosDisponibles}
+                onChange={(v) => setEditData({ ...editData, duenosDisponibles: v })}
                 options={[
                   { value: 'todos', label: 'Todos disponibles' },
                   { value: 'alguno_no', label: 'Alguno no puede' },
@@ -684,7 +897,10 @@ export function SellerLeadDetailPage() {
         <Section title="Crédito / Hipoteca">
           {editing ? (
             <>
-              <EditSelect label="Situación de crédito" value={editData.situacionCredito} onChange={(v) => setEditData({ ...editData, situacionCredito: v })}
+              <EditSelect
+                label="Situación de crédito"
+                value={editData.situacionCredito}
+                onChange={(v) => setEditData({ ...editData, situacionCredito: v })}
                 options={[
                   { value: 'libre', label: 'Libre de crédito' },
                   { value: 'infonavit_activo', label: 'INFONAVIT activo' },
@@ -693,14 +909,30 @@ export function SellerLeadDetailPage() {
                   { value: 'no_se', label: 'No sé' },
                 ]}
               />
-              <EditSelect label="Interés en cesión INFONAVIT" value={editData.cesionInfonvitInteres === true ? 'si' : editData.cesionInfonvitInteres === false ? 'no' : null}
-                onChange={(v) => setEditData({ ...editData, cesionInfonvitInteres: v === 'si' ? true : v === 'no' ? false : null })}
+              <EditSelect
+                label="Interés en cesión INFONAVIT"
+                value={
+                  editData.cesionInfonvitInteres === true
+                    ? 'si'
+                    : editData.cesionInfonvitInteres === false
+                      ? 'no'
+                      : null
+                }
+                onChange={(v) =>
+                  setEditData({
+                    ...editData,
+                    cesionInfonvitInteres: v === 'si' ? true : v === 'no' ? false : null,
+                  })
+                }
                 options={[
                   { value: 'si', label: 'Sí' },
                   { value: 'no', label: 'No' },
                 ]}
               />
-              <EditSelect label="Cancelación INFONAVIT registrada" value={editData.cancelacionInfonvitRegistrada} onChange={(v) => setEditData({ ...editData, cancelacionInfonvitRegistrada: v })}
+              <EditSelect
+                label="Cancelación INFONAVIT registrada"
+                value={editData.cancelacionInfonvitRegistrada}
+                onChange={(v) => setEditData({ ...editData, cancelacionInfonvitRegistrada: v })}
                 options={[
                   { value: 'si', label: 'Sí' },
                   { value: 'no', label: 'No' },
@@ -710,8 +942,16 @@ export function SellerLeadDetailPage() {
           ) : (
             <>
               <Field label="Situación de crédito" value={lead.situacionCredito} />
-              <Field label="Interés en cesión INFONAVIT" value={lead.cesionInfonvitInteres ? 'Sí' : lead.cesionInfonvitInteres === false ? 'No' : null} />
-              <Field label="Cancelación INFONAVIT registrada" value={lead.cancelacionInfonvitRegistrada} />
+              <Field
+                label="Interés en cesión INFONAVIT"
+                value={
+                  lead.cesionInfonvitInteres ? 'Sí' : lead.cesionInfonvitInteres === false ? 'No' : null
+                }
+              />
+              <Field
+                label="Cancelación INFONAVIT registrada"
+                value={lead.cancelacionInfonvitRegistrada}
+              />
             </>
           )}
         </Section>
@@ -725,7 +965,12 @@ export function SellerLeadDetailPage() {
                 <input
                   type="number"
                   value={editData.precioPedido ?? ''}
-                  onChange={(e) => setEditData({ ...editData, precioPedido: e.target.value ? Number(e.target.value) : null })}
+                  onChange={(e) =>
+                    setEditData({
+                      ...editData,
+                      precioPedido: e.target.value ? Number(e.target.value) : null,
+                    })
+                  }
                   className="w-full border border-gray-300 rounded-xl px-3 py-2 text-sm text-gray-900 focus:outline-none focus:border-orange-400"
                   placeholder="Ej. 1500000"
                 />
@@ -739,7 +984,9 @@ export function SellerLeadDetailPage() {
                 >
                   <option value="">Sin especificar</option>
                   {URGENCIA_OPTIONS.map((o) => (
-                    <option key={o.value} value={o.value}>{o.label}</option>
+                    <option key={o.value} value={o.value}>
+                      {o.label}
+                    </option>
                   ))}
                 </select>
               </div>
@@ -755,7 +1002,10 @@ export function SellerLeadDetailPage() {
             </>
           ) : (
             <>
-              <Field label="Precio pedido (MXN)" value={lead.precioPedido ? `$${lead.precioPedido.toLocaleString('es-MX')}` : null} />
+              <Field
+                label="Precio pedido (MXN)"
+                value={lead.precioPedido ? `$${lead.precioPedido.toLocaleString('es-MX')}` : null}
+              />
               <Field label="Urgencia" value={lead.urgencia} />
               <Field label="Comentarios" value={lead.comentarios} />
             </>
@@ -778,10 +1028,19 @@ export function SellerLeadDetailPage() {
           <button
             onClick={() => setLightbox(null)}
             className="absolute top-4 right-4 text-white hover:opacity-70 transition-opacity"
-          aria-label="Cerrar"
+            aria-label="Cerrar"
           >
-            <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-              <path d="M18 6L6 18M6 6l12 12"/>
+            <svg
+              width="24"
+              height="24"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="2"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            >
+              <path d="M18 6L6 18M6 6l12 12" />
             </svg>
           </button>
         </div>

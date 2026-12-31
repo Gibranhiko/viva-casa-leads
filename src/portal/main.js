@@ -1,0 +1,779 @@
+import './portal.css'
+import { api, session, login, verify, logout, privacy, local } from '../lib/api'
+import { compress } from '../lib/photos'
+import logo from '../assets/imagotipo.png?inline'
+import illustration from './illustration.svg?raw'
+import icons from './icons.json'
+
+let member = null,
+  challenge = '',
+  cursor = null,
+  token = '',
+  busy = false
+const source =
+  ['utm_source', 'utm_campaign', 'utm_content', 'grupo', 'anuncio']
+    .map((k) => new URLSearchParams(location.search).get(k))
+    .filter(Boolean)
+    .map((x) => x.replace(/[^\p{L}\d _.-]/gu, '').slice(0, 32))
+    .join(' / ')
+    .slice(0, 80) || 'directo'
+const $ = (id) => document.getElementById(id),
+  ic = (n) => icons[n] || '',
+  esc = (s) =>
+    String(s ?? '').replace(
+      /[<>&"']/g,
+      (x) => ({ '<': '&lt;', '>': '&gt;', '&': '&amp;', '"': '&quot;', "'": '&#39;' })[x],
+    ),
+  money = (n) => '$' + Number(n).toLocaleString('es-MX'),
+  phone = (s) => {
+    if (!/^\+?[0-9()\s.-]+$/.test(s.trim())) return ''
+    let n = s.replace(/\D/g, '')
+    if (n.length === 12 && n.startsWith('52')) return n.slice(2)
+    return n.length === 10 && !s.includes('+') ? n : ''
+  },
+  fmt = (s) => s.replace(/(..)(....)(....)/, '$1 $2 $3')
+const towns = [
+    'Juárez',
+    'Guadalupe',
+    'Apodaca',
+    'Monterrey',
+    'Pesquería',
+    'García',
+    'General Escobedo',
+    'San Nicolás de los Garza',
+    'Santa Catarina',
+    'Cadereyta Jiménez',
+    'San Pedro Garza García',
+    'Otro municipio',
+  ],
+  cols = {
+    Juárez: [
+      'Mirador de San Antonio',
+      'Santa Isabel',
+      'Monteverde',
+      'Valle Real',
+      'La Ciudadela',
+      'Colinas de San Juan',
+    ],
+    Pesquería: ['Valle de Santa María'],
+    Guadalupe: ['Tamaulipas'],
+  },
+  types = ['Casa', 'Departamento', 'Terreno', 'Otro'],
+  ways = ['Infonavit', 'Banco', 'Contado', 'Otro'],
+  num = ['1', '2', '3', '4+']
+const draft = () => ({
+  town: '',
+  other: '',
+  col: '',
+  price: '',
+  unknown: false,
+  type: '',
+  rooms: '',
+  baths: '',
+  photos: [],
+  payment: [],
+  verified: false,
+  ref: '',
+})
+let state = 'home',
+  role = '',
+  cur = {},
+  homes = [],
+  active = -1
+const town = (d) => (d.town === 'Otro municipio' ? d.other.trim() : d.town),
+  zone = (d) => [d.col.trim(), town(d)].filter(Boolean).join(', '),
+  price = (d) =>
+    d.unknown
+      ? d === cur && role === 'sell'
+        ? 'Solicita valoración'
+        : 'Por definir'
+      : d.price
+        ? money(d.price) + ' MXN'
+        : 'Sin precio'
+const btn = (go, text, cls = 'primary') =>
+    `<button type="button" class="${cls}" data-go="${go}">${text}</button>`,
+  next = (s = 'Continuar') => `<button type="submit" class="primary">${s} ${ic('ArrowRight')}</button>`,
+  err = (k) => `<p role="alert" class="alert" id="err-${k}"></p>`,
+  field = (k, t, attrs = '', value = cur[k]) =>
+    `<div class="field"><label for="${k}">${t}</label><input id="${k}" name="${k}" value="${esc(value)}" ${attrs} aria-describedby="err-${k}">${err(k)}</div>`,
+  ck = (k, t) =>
+    `<label class="ck"><input type="checkbox" id="${k}" name="${k}" ${cur[k] ? 'checked' : ''} aria-describedby="err-${k}">${t}</label>${err(k)}`
+function chips(k, title, values) {
+  return `<fieldset id="group-${k}"><legend>${title}</legend><div class="row">${values.map((v) => `<button type="button" data-k="${k}" data-val="${v}" class="chip" aria-pressed="${Array.isArray(cur[k]) ? cur[k].includes(v) : cur[k] === v}" aria-describedby="err-${k}">${v}</button>`).join('')}</div>${err(k)}</fieldset>`
+}
+const heading = (s, p = '') => `<h1 tabindex="-1">${s}</h1>${p ? `<p class="intro">${p}</p>` : ''}`,
+  topNav = (back, title = '') =>
+    `<div class="topline">${btn(back, ic('ArrowLeft') + ' Volver', '')}<b>${title}</b></div>`,
+  step = (n, back, mode) =>
+    topNav(back, mode + ' · ' + n + ' de 2') +
+    `<div class="bars"><i class="on"></i><i class="${n === 2 ? 'on' : ''}"></i></div>`
+const area = (optional = false) =>
+  `<div class="field"><label for="town">Municipio</label><select id="town" name="town" aria-describedby="err-town"><option value="">Elige un municipio</option>${towns.map((v) => `<option ${cur.town === v ? 'selected' : ''}>${v}</option>`).join('')}</select>${err('town')}</div><div id="otherField" ${cur.town === 'Otro municipio' ? '' : 'hidden'}>${field('other', '¿Qué municipio?', 'maxlength="65"')}</div>${field('col', 'Colonia o fraccionamiento' + (optional ? ' <span>(opcional)</span>' : ''), 'list="cols" autocomplete="off" maxlength="90" placeholder="' + (optional ? 'Cualquier colonia' : 'Ej. Monteverde') + '"')}<datalist id="cols">${options()}</datalist>`
+const options = () => (cols[cur.town] || []).map((v) => `<option value="${v}"></option>`).join('')
+function amount() {
+  const buy = role === 'buy'
+  return `<div class="field"><label for="price">${buy ? '¿Hasta cuánto pagarías?' : 'Precio de venta'}</label><div class="money" id="money" ${cur.unknown ? 'hidden' : ''}><span>$</span><input id="price" name="price" inputmode="numeric" autocomplete="off" placeholder="Ej. 800,000" value="${cur.price ? Number(cur.price).toLocaleString('es-MX') : ''}" aria-describedby="err-price" maxlength="15"><span>MXN</span></div>${err('price')}${role === 'agent' ? '' : ck('unknown', buy ? 'Aún no sé mi presupuesto' : 'Quiero que me ayuden a calcularlo')}</div>`
+}
+const summary = () =>
+  `<div class="box"><div class="between"><div><b>${esc(zone(cur))}</b><p>${role === 'buy' ? 'Compra' : esc(cur.type)} · ${price(cur)}</p></div>${btn('first', 'Editar', 'textbtn')}</div></div>`
+const photoRow = () =>
+  `<div class="field"><div class="between"><b>Fotos de la propiedad</b><span class="hint">${cur.photos.length} de 5</span></div><p class="hint">JPG, PNG o WebP de hasta 15 MB. Las reducimos a 200 KiB. Evita personas y documentos.</p><div class="photoRow">${cur.photos.map((s, i) => `<div class="photo"><img src="${esc(cur.previews?.[s] || s)}" alt="Foto ${i + 1}"><button type="button" aria-label="Quitar foto ${i + 1}" data-rm="${i}">${ic('Trash2')}</button></div>`).join('')}</div>${cur.photos.length < 5 ? btn('files', ic('Camera') + ' Elegir fotos', 'secondary') + `<input id="files" type="file" hidden multiple accept="image/jpeg,image/png,image/webp">` : ''}${err('photos')}</div>`
+const sim = () => `<div class="tags">${ic('UserRound')} ${esc(member?.name)}</div>`
+const action = (go, icon, h, p, m = '') =>
+  btn(
+    go,
+    `<span class="tile ${m}">${ic(icon)}</span><span><b>${h}</b><small>${p}</small></span><span class="arrow">${ic('ArrowRight')}</span>`,
+    'option',
+  )
+
+$('root').innerHTML = `
+<div class="screen"><header class="head"><button class="brand" data-go="home" aria-label="Viva Casa, inicio"><img alt="" src="${logo}"><b>Viva<span>Casa</span></b></button><div class="tags">${btn('help', ic('CircleHelp') + ' Ayuda', 'help')}</div></header>
+<div class="shell" id="shell"><aside class="left" aria-hidden="true"><div class="story"><p>${ic('MapPin')} Monterrey y área metropolitana</p><h2>Tu casa en<br>Nuevo León.</h2></div>${illustration}</aside>
+<main class="main" id="page"></main></div>
+<footer class="note">${ic('ShieldCheck')} ${local ? 'Entorno local · Datos de prueba' : 'Viva Casa · Agencia inmobiliaria'}</footer></div>
+<dialog id="guide" aria-labelledby="guideTitle"><div class="between"><h2 id="guideTitle">${'Cómo funciona'}</h2><button type="button" class="x" aria-label="Cerrar" data-go="close">${ic('X')}</button></div>
+${`<p class="sp">Para comprar, elige tu zona y presupuesto. Para vender, indica dónde está tu propiedad y su precio, o pide una valoración. Puedes agregar más detalles después del registro.</p><p class="sp">Solo pedimos tu nombre y WhatsApp para contactarte. Evita incluir datos bancarios, identificaciones o documentos.</p>`}</dialog>`
+function notice(message) {
+  const el = $('notice')
+  if (el) {
+    el.textContent = message
+    el.scrollIntoView({ block: 'nearest' })
+  }
+}
+async function perform(fn) {
+  if (busy) return
+  busy = true
+  const form = $('form')
+  form?.setAttribute('aria-busy', 'true')
+  if (form) form.querySelectorAll('button[type=submit]').forEach((x) => (x.disabled = true))
+  try {
+    await fn()
+  } catch (e) {
+    const msg = String(e.code || '').startsWith('auth/')
+      ? 'Revisa el código o vuelve a iniciar sesión.'
+      : e.message
+    notice(
+      !msg || msg.includes('Firebase') || msg === 'internal'
+        ? 'No se pudo completar. Revisa tu conexión e intenta de nuevo.'
+        : msg,
+    )
+  } finally {
+    busy = false
+    if (form) {
+      form.removeAttribute('aria-busy')
+      form.querySelectorAll('button[type=submit]').forEach((x) => (x.disabled = false))
+    }
+  }
+}
+function client() {
+  let buy = role === 'buy',
+    what = buy ? 'Compra' : 'Venta'
+  if (state === 'first')
+    return (
+      step(1, 'home', what) +
+      heading(
+        buy ? '¿Dónde buscas casa?' : '¿Dónde está tu propiedad?',
+        buy ? 'Te avisamos cuando haya opciones en tu zona.' : 'Con la colonia basta para empezar.',
+      ) +
+      area(buy) +
+      (!buy ? chips('type', 'Tipo de propiedad', types) : '') +
+      amount() +
+      next()
+    )
+  if (state === 'contact')
+    return (
+      step(2, 'first', what) +
+      heading('¿Cómo te contactamos?') +
+      summary() +
+      field('name', 'Nombre', 'autocomplete="given-name" placeholder="Tu nombre" maxlength="70"') +
+      field(
+        'tel',
+        'WhatsApp de México',
+        'type="tel" autocomplete="tel" placeholder="81 0000 0000" maxlength="32"',
+      ) +
+      `<p class="hint" id="formatted" aria-live="polite"></p>` +
+      ck(
+        'ok',
+        'Acepto recibir ' +
+          (buy ? 'opciones de compra' : 'asesoría de venta') +
+          ' de Viva Casa por WhatsApp.',
+      ) +
+      (privacy
+        ? '<a class="textbtn" href="' +
+          esc(privacy) +
+          '" target="_blank" rel="noopener noreferrer">Aviso de privacidad</a>'
+        : '<p role="alert">Registro en pausa hasta publicar el aviso de privacidad.</p>') +
+      next(buy ? 'Quiero recibir opciones' : 'Solicitar asesoría')
+    )
+  if (state === 'extra')
+    return (
+      topNav('done', 'Opcional') +
+      heading(
+        buy ? 'Afina tu búsqueda' : 'Agrega detalles',
+        buy ? 'Con esto podemos filtrar mejor las opciones.' : 'Tu solicitud ya quedó registrada.',
+      ) +
+      (buy
+        ? chips('pay', '¿Cómo comprarías?', ways.concat('Aún no sé')) +
+          chips('rooms', 'Recámaras mínimas', num)
+        : photoRow() +
+          (cur.type === 'Casa' || cur.type === 'Departamento' ? chips('rooms', 'Recámaras', num) : '')) +
+      next('Guardar detalles') +
+      btn('done', 'Omitir', 'textbtn block')
+    )
+  return (
+    `<div class="success">${ic('Check')}</div><p class="accent">${'Registro recibido'}</p>` +
+    heading(
+      buy ? '¡Búsqueda lista!' : '¡Solicitud lista!',
+      buy
+        ? 'Un asesor revisará las opciones y te avisará por WhatsApp si hay alguna compatible.'
+        : 'Un asesor te escribirá para confirmar los datos antes de ofrecer la propiedad.',
+    ) +
+    `<div class="box"><b>${esc(zone(cur))}</b><p>${price(cur)} · +52 ${fmt(phone(cur.tel))}</p><p>${[cur.pay, cur.rooms ? cur.rooms + ' rec.' : '', cur.photos.length ? cur.photos.length + (cur.photos.length === 1 ? ' foto' : ' fotos') : ''].filter(Boolean).join(' · ')}</p></div>` +
+    (cur.extraDone
+      ? ''
+      : btn('extra', buy ? 'Afinar búsqueda (opcional)' : 'Fotos y detalles (opcional)', 'secondary')) +
+    btn('home', 'Volver al inicio', 'textbtn block')
+  )
+}
+function card(d, i) {
+  return btn(
+    'show' + i,
+    `<span class="tile mint">${ic('House')}</span><span>${esc(zone(d) || 'Sin ubicación')}<small>${price(d)}</small><small>${d.live ? 'Disponible' : d.paused ? 'En pausa' : 'Borrador'}</small></span><span class="last">${ic('ChevronRight')}</span>`,
+    'listing',
+  )
+}
+function team() {
+  if (state === 'team')
+    return (
+      topNav('home', 'Equipo Viva Casa') +
+      heading(
+        'Acceso de asesores',
+        local
+          ? 'Pruebas locales · admin@viva.test o asesor@viva.test · Contraseña local VivaLocal-2026'
+          : 'Inicia sesión con la cuenta que te asignó Viva Casa.',
+      ) +
+      (field('email', 'Correo', 'type="email" autocomplete="username"') +
+        field('password', 'Contraseña', 'type="password" autocomplete="current-password"', '') +
+        next('Entrar'))
+    )
+  if (state === 'code')
+    return (
+      topNav('team', 'Equipo Viva Casa') +
+      heading(
+        challenge ? 'Configura tu autenticador' : 'Verifica tu acceso',
+        'Ingresa el código de seis dígitos de tu app de autenticación.',
+      ) +
+      (challenge
+        ? `<div class="box">Agrega esta clave privada a tu app. No la compartas.<p class="secret">${esc(challenge)}</p></div>`
+        : '') +
+      field('code', 'Código', 'inputmode="numeric" autocomplete="one-time-code" maxlength="6"', '') +
+      next('Verificar')
+    )
+  if (state === 'inventory')
+    return (
+      topNav('home', esc(member.name)) +
+      heading(
+        member.role === 'admin' ? 'Inventario del equipo' : 'Mis propiedades',
+        homes.length +
+          (homes.length === 1 ? ' ficha' : ' fichas') +
+          ' · ' +
+          homes.filter((h) => h.live).length +
+          ' disponibles',
+      ) +
+      (member.role === 'admin'
+        ? btn('admin', 'Ver compradores y vendedores', 'secondary') +
+          btn('maintenance', 'Depurar temporales vencidos', 'textbtn')
+        : '') +
+      btn('new', ic('Plus') + ' Registrar propiedad') +
+      (homes.length
+        ? homes.map(card).join('')
+        : `<div class="empty">${ic('HousePlus')}<h3>Registra tu primera casa</h3><p>Puedes dejarla en borrador mientras confirmas precio y disponibilidad.</p></div>`) +
+      (cursor ? btn('more', 'Cargar más', 'secondary') : '') +
+      '<div class="box"><b>Disponibilidad por 7 días</b><p>Reconfirma cada ficha desde Editar. Solo se cruzan casas con búsquedas de los últimos 30 días y presupuesto definido.</p></div>' +
+      btn('logout', 'Cerrar sesión', 'textbtn block')
+    )
+  if (state === 'property')
+    return (
+      step(1, 'inventory', 'Ficha') +
+      heading(active < 0 ? 'Registrar propiedad' : 'Editar propiedad') +
+      sim() +
+      area() +
+      chips('type', 'Tipo de propiedad', types) +
+      amount() +
+      next() +
+      btn('draft', 'Guardar borrador', 'textbtn block') +
+      err('draft')
+    )
+  if (state === 'details')
+    return (
+      step(2, 'property', 'Ficha') +
+      heading('Detalles de la propiedad') +
+      `<div class="box"><b>${esc(zone(cur))}</b><p>${price(cur)} · ${esc(cur.type)}</p></div>` +
+      (cur.type === 'Casa' || cur.type === 'Departamento'
+        ? chips('rooms', 'Recámaras', num) + chips('baths', 'Baños', num)
+        : '') +
+      chips('payment', 'Pagos aceptados · elige uno o varios', ways) +
+      field(
+        'ref',
+        'Referencia del propietario o aliado',
+        'placeholder="Ej. Cliente VC-14" maxlength="65"',
+      ) +
+      photoRow() +
+      ck(
+        'verified',
+        'Confirmé disponibilidad, permiso para ofrecer la propiedad y condiciones de comisión.',
+      ) +
+      next('Activar en mi inventario') +
+      btn('draft', 'Guardar borrador', 'textbtn block') +
+      err('draft')
+    )
+  const d = homes[active],
+    found = d.found
+  return (
+    topNav('inventory', 'Inventario') +
+    `<p class="accent">${d.live ? 'Disponible' : d.paused ? 'En pausa' : 'Borrador'}</p>` +
+    heading(
+      esc(zone(d) || 'Propiedad sin ubicación'),
+      esc(
+        [
+          d.type,
+          price(d),
+          d.rooms ? d.rooms + ' rec.' : '',
+          d.baths ? d.baths + (d.baths === '1' ? ' baño' : ' baños') : '',
+        ]
+          .filter(Boolean)
+          .join(' · '),
+      ),
+    ) +
+    sim() +
+    `<p class="hint">${esc(d.payment.join(' · '))} ${d.ref ? ' · ' + esc(d.ref) : ''}</p>
+ <div class="photoRow">${d.photos.map((p, i) => (d.previews[p] ? `<div class="photo"><img src="${esc(d.previews[p])}" alt="Foto ${i + 1}"></div>` : '')).join('')}</div>
+ ${d.photos.length > Object.keys(d.previews).length ? '<p>Hay fotos sin vista previa. Se conservan al editar.</p>' : ''}
+ <div class="box"><h3>${d.live ? (found.length === 1 ? '1 búsqueda compatible' : found.length + ' búsquedas compatibles') : 'Cruces en pausa'}</h3>
+ <p>${!d.live ? 'Verifica y activa para buscar coincidencias.' : d.type !== 'Casa' ? 'Por ahora se cruzan únicamente casas.' : found.length ? 'El equipo debe confirmar las condiciones antes de proponer una visita.' : 'Aún no hay búsquedas que coincidan.'}</p>
+ ${d.partial ? '<p>Resultado parcial entre las primeras 40 búsquedas por presupuesto.</p>' : ''}
+ ${member.role === 'admin' ? found.map((id, i) => `<a class="textbtn" href="/admin/leads/${encodeURIComponent(id)}">Revisar compra ${i + 1}</a>`).join('') : ''}</div>` +
+    btn('edit', ic('Pencil') + ' ' + (d.live ? 'Editar ficha' : 'Completar y activar')) +
+    (d.live ? btn('pause', 'Pausar propiedad', 'secondary') : '') +
+    btn('inventory', 'Ver mis propiedades', 'textbtn block')
+  )
+}
+function render(s = state, focus = true) {
+  state = s
+  $('shell').classList.toggle('flow', s !== 'home')
+  let html =
+    s === 'home'
+      ? heading('¿Qué quieres hacer?', 'Cuéntanos qué necesitas en dos pasos.') +
+        action('buy', 'House', 'Quiero comprar', 'Avísenme si hay casas en mi zona.') +
+        action('sell', 'Tag', 'Quiero vender', 'Necesito ayuda para vender mi propiedad.', 'mint') +
+        `<div class="team">${btn('team', ic('BriefcaseBusiness') + ' Acceso para asesores ' + ic('ChevronRight'), '')}</div>`
+      : role === 'agent'
+        ? team()
+        : client()
+  $('page').innerHTML =
+    `<form id="form" class="form-${state}" novalidate>${html}<div id="notice" role="alert"></div></form>`
+  $('form').onsubmit = (e) => {
+    e.preventDefault()
+    perform(proceed)
+  }
+  if (s === 'contact') pretty()
+  if (focus) {
+    window.scrollTo(0, 0)
+    $('page').querySelector('h1').focus({ preventScroll: true })
+  }
+}
+function pretty() {
+  let n = phone(cur.tel || '')
+  $('formatted').textContent = n
+    ? 'Revisa tu número · +52 ' + fmt(n)
+    : 'Aceptamos 10 dígitos o el número con +52.'
+}
+function showerr(k, t) {
+  let p = $('err-' + k)
+  if (!p) return
+  const node = $(k) || $('group-' + k)?.querySelector('button')
+  p.textContent = t
+  if (node) node.setAttribute('aria-invalid', t ? 'true' : 'false')
+}
+function checkFields(fields) {
+  let fail = ''
+  for (let [k, ok, t] of fields) {
+    if (!ok && !fail) fail = k
+    showerr(k, ok ? '' : t)
+  }
+  if (fail) {
+    let target = $(fail) || $('group-' + fail)?.querySelector('button')
+    target?.focus()
+    target?.scrollIntoView({ block: 'center' })
+    return false
+  }
+  return true
+}
+function unpack(h) {
+  const expired = h.live && h.confirmedAt < Date.now() - 7 * 86400000
+  const custom = h.town && !towns.includes(h.town)
+  return {
+    ...draft(),
+    ...h,
+    town: custom ? 'Otro municipio' : h.town,
+    other: custom ? h.town : '',
+    paused: expired || h.paused,
+    live: h.live && !expired,
+    previews: {},
+  }
+}
+async function inventory(more = false) {
+  if (!member) member = await api('session', {})
+  const page = await api('homes', { cursor: more ? cursor : null })
+  homes = (more ? homes : []).concat(page.rows.map(unpack))
+  cursor = page.next
+  cur = {}
+  active = -1
+  render('inventory')
+}
+async function view(id) {
+  const h = unpack(await api('home', { id }))
+  if (h.photos.length) {
+    try {
+      const pictures = await api('pictures', { kind: 'home', id })
+      h.previews = Object.fromEntries(pictures.map((p) => [p.path, p.src]))
+    } catch {
+      h.previews = {}
+    }
+  }
+  active = homes.findIndex((d) => d.id === id)
+  if (active < 0) active = homes.length
+  homes[active] = h
+  cur = {}
+  render('view')
+}
+async function save(live) {
+  const { type, col, rooms, baths, ref, payment, verified, photos } = cur
+  if (cur.price && (cur.price < 10000 || cur.price > 999999999))
+    return notice('Revisa el precio completo en pesos.')
+  const data = {
+    values: {
+      town: town(cur),
+      type,
+      col,
+      rooms,
+      baths,
+      ref,
+      payment,
+      verified,
+      photos,
+      price: cur.price || null,
+      live,
+    },
+  }
+  if (cur.id) Object.assign(data, { id: cur.id, version: cur.version })
+  const { id } = await api('save', data)
+  try {
+    await view(id)
+  } catch {
+    render('inventory')
+    notice('Ficha guardada. Vuelve a cargar el inventario para consultarla.')
+  }
+}
+async function proceed() {
+  if (state === 'team') {
+    const email = $('email').value.trim(),
+      password = $('password').value
+    cur = {}
+    $('password').value = ''
+    challenge = await login(email, password)
+    if (local) {
+      member = await session()
+      return inventory()
+    }
+    render('code')
+    return
+  }
+  if (state === 'code') {
+    member = await verify($('code').value.trim())
+    challenge = ''
+    cur = {}
+    if (!member) {
+      render('team')
+      notice('Autenticador configurado. Inicia sesión de nuevo.')
+      return
+    }
+    return inventory()
+  }
+  if (state === 'first' || state === 'property') {
+    if (
+      !checkFields([
+        ['town', cur.town, 'Elige un municipio.'],
+        [
+          'other',
+          cur.town !== 'Otro municipio' || cur.other.trim().length >= 2,
+          'Escribe el municipio.',
+        ],
+        ['col', role === 'buy' || cur.col.trim().length >= 2, 'Escribe la colonia.'],
+        ['type', role === 'buy' || cur.type, 'Elige el tipo de propiedad.'],
+        [
+          'price',
+          cur.unknown || (cur.price >= 10000 && cur.price <= 999999999),
+          'Escribe el precio completo en pesos. Por ejemplo, 770,000.',
+        ],
+      ])
+    )
+      return
+    render(state === 'first' ? 'contact' : 'details')
+  } else if (state === 'contact') {
+    if (
+      !checkFields([
+        ['name', cur.name?.trim().length >= 2, 'Escribe tu nombre.'],
+        ['tel', phone(cur.tel || ''), 'Revisa el número. Usa 10 dígitos, con o sin +52.'],
+        ['ok', cur.ok, 'Confirma que aceptas el contacto por WhatsApp.'],
+      ])
+    )
+      return
+    const values = {
+      town: town(cur),
+      col: cur.col,
+      price: cur.unknown ? null : cur.price,
+      name: cur.name,
+      tel: phone(cur.tel),
+      permission: cur.ok,
+      source,
+      ...(role === 'sell' ? { type: cur.type } : {}),
+    }
+    await api('register', { kind: role, token, values })
+    render('done')
+  } else if (state === 'extra') {
+    await api('extra', {
+      kind: role,
+      token,
+      values: {
+        rooms: cur.rooms,
+        ...(role === 'sell' ? { photos: cur.photos } : { pay: cur.pay || '' }),
+      },
+    })
+    cur.extraDone = true
+    extraTarget = null
+    render('done')
+  } else if (state === 'details') {
+    let req = ['Casa', 'Departamento'].includes(cur.type)
+    if (
+      checkFields([
+        ['rooms', !req || cur.rooms, 'Selecciona las recámaras.'],
+        ['baths', !req || cur.baths, 'Selecciona los baños.'],
+        ['payment', cur.payment.length, 'Indica al menos una forma de pago.'],
+        ['ref', cur.ref.trim().length >= 2, 'Escribe una referencia para identificar la captación.'],
+        ['verified', cur.verified, 'Verifica estos datos o guarda un borrador.'],
+      ])
+    )
+      return save(true)
+  }
+}
+let extraTarget = null
+async function go(v) {
+  if (v === 'guide' || v === 'help') return $('guide').showModal()
+  if (v === 'close') return $('guide').close()
+
+  if (v === 'home') {
+    if (state === 'code' || member) await logout()
+    member = null
+    challenge = ''
+    cur = {}
+    homes = []
+    active = -1
+    extraTarget = null
+    role = ''
+    return render('home')
+  }
+  if (v === 'buy' || v === 'sell') {
+    role = v
+    cur = draft()
+    token = Array.from(crypto.getRandomValues(new Uint8Array(32)), (n) =>
+      n.toString(16).padStart(2, '0'),
+    ).join('')
+    return render('first')
+  }
+  if (v === 'logout') {
+    return go('home')
+  }
+  if (v === 'team') {
+    if (state === 'code') await logout()
+    role = 'agent'
+    cur = {}
+    extraTarget = null
+    challenge = ''
+    try {
+      member = await session()
+    } catch {
+      await logout()
+      member = null
+    }
+    if (member) {
+      render('team')
+      return inventory()
+    }
+    return render('team')
+  }
+  if (v === 'maintenance') {
+    if (
+      !confirm(
+        '¿Revisar un lote de cargas huérfanas y registros temporales vencidos? Se conservan las fichas y las fotos en uso.',
+      )
+    )
+      return
+    const r = await api('maintenance', {})
+    notice('Se retiraron ' + r.cleaned + ' fotos sin uso y ' + r.expired + ' registros temporales.')
+    return
+  }
+  if (v === 'admin') {
+    location.assign('/admin')
+    return
+  }
+  if (v === 'inventory' || v === 'more') return inventory(v === 'more')
+  if (v === 'extra') {
+    extraTarget = cur
+    cur = { ...cur, photos: [...cur.photos] }
+  }
+  if (v === 'done' && state === 'extra') cur = extraTarget
+  if (v === 'new') {
+    cur = draft()
+    active = -1
+    return render('property')
+  }
+  if (v === 'draft') {
+    if (!town(cur) && !cur.col.trim() && !cur.type && !cur.price)
+      return showerr('draft', 'Agrega un dato para guardar el borrador.')
+    return save(false)
+  }
+  if (v.startsWith('show')) {
+    return view(homes[Number(v.slice(4))].id)
+  }
+  if (v === 'pause') {
+    const { id, version } = homes[active]
+    await api('pause', { id, version })
+    return view(id)
+  }
+  if (v === 'edit') {
+    let d = homes[active]
+    cur = { ...d, photos: [...d.photos], payment: [...d.payment], verified: false }
+    return render('property')
+  }
+  render(v)
+}
+function redrawPhotos() {
+  const y = window.scrollY
+  render(state, false)
+  window.scrollTo(0, y)
+  document.querySelector('[data-go="files"],[data-rm]')?.focus({ preventScroll: true })
+}
+document.addEventListener('click', (e) => {
+  let b = e.target.closest('button')
+  if (!b) return
+  let { go: v, k, val, rm } = b.dataset
+  if (busy) return
+  if (v === 'files') return $('files').click()
+  if (v) return perform(() => go(v))
+  if (rm != null) {
+    cur.photos.splice(Number(rm), 1)
+    return redrawPhotos()
+  }
+  if (k) {
+    let arr = Array.isArray(cur[k])
+    cur[k] = arr
+      ? cur[k].includes(val)
+        ? cur[k].filter((a) => a !== val)
+        : cur[k].concat(val)
+      : cur[k] === val
+        ? ''
+        : val
+    showerr(k, '')
+    $('group-' + k)
+      .querySelectorAll('button')
+      .forEach((n) =>
+        n.setAttribute(
+          'aria-pressed',
+          String(arr ? cur[k].includes(n.dataset.val) : cur[k] === n.dataset.val),
+        ),
+      )
+  }
+})
+document.addEventListener('input', (e) => {
+  let a = e.target,
+    k = a.name
+  if (!k || ['files', 'password', 'code'].includes(k)) return
+  showerr(k, '')
+  cur[k] = a.type === 'checkbox' ? a.checked : a.value
+  if (k === 'town') {
+    $('otherField').hidden = a.value !== 'Otro municipio'
+    $('cols').innerHTML = options()
+    if (cur.col && Object.values(cols).flat().includes(cur.col) && !cols[cur.town]?.includes(cur.col))
+      cur.col = $('col').value = ''
+  }
+  if (k === 'tel') pretty()
+  if (k === 'unknown') {
+    $('money').hidden = a.checked
+    showerr('price', '')
+  }
+  if (k === 'price') {
+    let val = a.value.trim(),
+      raw = val.replace(/[,$\s]/g, '')
+    if (
+      !/^\d{0,11}$/.test(raw) ||
+      (/,\d{1,2}$/.test(val) && !e.inputType?.includes('delete') && e.inputType === 'insertFromPaste')
+    ) {
+      cur.price = ''
+      showerr('price', 'Usa pesos completos sin decimales.')
+      return
+    }
+    let before = a.value.slice(0, a.selectionStart).replace(/\D/g, '').length
+    cur.price = raw ? Number(raw) : ''
+    a.value = raw ? Number(raw).toLocaleString('es-MX') : ''
+    let n = 0
+    while (before > 0 && n < a.value.length) {
+      if (/\d/.test(a.value[n])) before--
+      n++
+    }
+    a.setSelectionRange(n, n)
+  }
+})
+document.addEventListener('change', (e) => {
+  if (e.target.id !== 'files') return
+  const files = Array.from(e.target.files)
+  perform(async () => {
+    let warn = ''
+    for (const file of files) {
+      if (cur.photos.length >= 5) {
+        warn = 'El máximo es de cinco fotos.'
+        break
+      }
+      try {
+        const jpeg = await compress(file)
+        if (cur.photos.includes(jpeg)) {
+          warn = 'Esa foto ya está en la lista.'
+          continue
+        }
+        cur.photos.push(jpeg)
+      } catch {
+        warn = 'Elige un JPG, PNG o WebP válido de hasta 15 MB.'
+      }
+    }
+    redrawPhotos()
+    showerr('photos', warn)
+  })
+})
+function fit() {
+  let sm = matchMedia('(max-width:820px)').matches
+  $('art').setAttribute('viewBox', sm ? '0 241 600 440' : '0 0 600 720')
+  $('art').setAttribute('preserveAspectRatio', 'none')
+}
+window.addEventListener('resize', fit)
+fit()
+render('home', false)
+const path = location.pathname.replace(/\/$/, '')
+if (local && path === '/privacidad-local') {
+  $('page').innerHTML = heading(
+    'Entorno de pruebas',
+    'Usa solo información ficticia. Los datos se quedan en los emuladores de esta computadora y se eliminan al apagarlos.',
+  )
+} else {
+  const entry = { '/comprar': 'buy', '/vender': 'sell', '/asesores': 'team' }[path]
+  if (entry) perform(() => go(entry))
+}

@@ -1,10 +1,16 @@
-import { StrictMode } from 'react'
-import { createRoot } from 'react-dom/client'
-import './index.css'
-import App from './App.tsx'
-
-createRoot(document.getElementById('root')!).render(
-  <StrictMode>
-    <App />
-  </StrictMode>,
-)
+async function start() {
+  if (/^\/admin(?:\/|$)/.test(location.pathname)) {
+    const { session } = await import('./lib/api')
+    const member = await session().catch(() => null)
+    if (member?.role === 'admin') {
+      await import('./admin')
+      return
+    }
+    location.replace('/asesores')
+    return
+  }
+  await import('./portal/main.js')
+}
+start().catch(() => {
+  document.getElementById('root')!.textContent = 'No se pudo abrir Viva Casa. Recarga la página.'
+})
