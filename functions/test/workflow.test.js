@@ -118,6 +118,7 @@ test(
         token,
         values: {
           name: 'Prueba',
+          estadoCivil: 'casado',
           town: house.town,
           col: 'Monte Verde',
           price: 1000000,
@@ -170,6 +171,18 @@ test(
     const lead = await register('sell')
     const linked = await call(admin, 'save', { values: { ...house, unit: uid() }, sellerId: lead.id })
     assert.equal((await call(admin, 'task', lead)).propertyId, linked.id)
+    const file = await call(admin, 'file', { kind: 'home', ...linked })
+    assert.equal(file.estadoCivil, 'casado')
+    await call(admin, 'saveFile', {
+      ...lead,
+      version: file.version,
+      estadoCivil: 'casado',
+      checklist: { matrimonio: 'received' },
+    })
+    assert.equal(
+      (await call(admin, 'file', { kind: 'home', ...linked })).checklist.matrimonio,
+      'received',
+    )
     await call(admin, 'update', { ...lead, patch: { tieneEscrituras: 'no_tiene', redFlags: [] } })
     assert.equal((await call(admin, 'home', linked)).live, false)
     assert.equal((await call(admin, 'home', linked)).reviewState, 'Bloqueada')

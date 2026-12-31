@@ -1,0 +1,43 @@
+{
+  "civil": {
+    "soltero": "Soltero/a",
+    "casado": "Casado/a",
+    "union_libre": "Unión libre",
+    "divorciado": "Divorciado/a",
+    "viudo": "Viudo/a"
+  },
+  "buy": {
+    "rfc": "RFC fiscal",
+    "curp": "CURP",
+    "ine": "INE",
+    "nacimiento": "Acta de nacimiento",
+    "imss": "Número del IMSS",
+    "empresa": "Nombre de la empresa",
+    "patronal": "Número de registro patronal",
+    "telEmpresa": "Teléfono de la empresa",
+    "correo": "Correo electrónico",
+    "referencias": "Dos referencias personales",
+    "celular": "Celular del comprador",
+    "avaluo": "Solicitud de avalúo"
+  },
+  "sell": {
+    "curp": "CURP",
+    "ine": "INE",
+    "nacimiento": "Acta de nacimiento",
+    "rfc": "RFC",
+    "escrituras": "Escrituras",
+    "agua": "Recibo de agua",
+    "luz": "Recibo de luz"
+  },
+  "married": {
+    "matrimonio": "Acta de matrimonio"
+  },
+  "steps": {
+    "valuacion": "Avalúo",
+    "inscripcion": "Inscripción del expediente",
+    "alerta": "Alerta inmobiliaria",
+    "carta": "Carta de no propiedad",
+    "preventivo": "Preventivo y hoja de retención",
+    "firma": "Firma en notaría"
+  }
+}

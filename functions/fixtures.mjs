@@ -332,6 +332,8 @@ export async function loadAllies(db) {
     if (uid === 'externo2') {
       const row = await call(uid, 'task', { kind: 'buy', id })
       const option = row.options.find((o) => o.price === 995000 && !o.canOpen)
+      if (option && !(await call(uid, 'connections')).rows.length)
+        await call(uid, 'invite', { id, property: option.id, phone: '0000000702', consent: true })
       if (option && !option.intro) await call(uid, 'introduce', { kind: 'buy', id, property: option.id })
     }
   }

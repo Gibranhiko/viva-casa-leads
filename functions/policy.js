@@ -1,3 +1,5 @@
+import requirements from './requirements.json' with { type: 'json' }
+export const civil = (value) => choice(value ?? '', ['', ...Object.keys(requirements.civil)])
 import rules from './review.json' with { type: 'json' }
 import { screening, critical, pending } from './review.js'
 import { createHash } from 'node:crypto'
@@ -52,13 +54,25 @@ export const docKey = (t) => {
   return hash('intake:' + t)
 }
 export function intake(o) {
-  exact(o, ['kind', 'town', 'col', 'type', 'price', 'name', 'tel', 'permission', 'source'])
+  exact(o, [
+    'kind',
+    'town',
+    'col',
+    'type',
+    'price',
+    'name',
+    'tel',
+    'permission',
+    'source',
+    'estadoCivil',
+  ])
   const sell = choice(o.kind, ['buy', 'sell']) === 'sell'
   requireThat(o.permission === true && typeof o.tel === 'string' && /^\d{10}$/.test(o.tel))
   const town = text(o.town, 65, 2),
     col = text(o.col, 90, sell ? 2 : 0),
     price = amount(o.price, true)
   const base = {
+    ...(civil(o.estadoCivil) ? { estadoCivil: o.estadoCivil } : {}),
     nombre: text(o.name, 70, 2),
     whatsapp: o.tel,
     status: 'nuevo',
@@ -75,7 +89,7 @@ export function intake(o) {
         tipoPropiedad: choice(o.type, kinds),
         precioPedido: price,
         tienePrecio: price !== null,
-        redFlags: [],
+        redFlags: o.estadoCivil === 'divorciado' ? ['estado_civil_divorciado'] : [],
         reviewState: 'Por revisar',
         fotoPaths: [],
       }
@@ -226,6 +240,7 @@ export function staffRole(auth, record, now, requireMfa = true) {
     record?.active !== true ||
     !['admin', 'advisor', 'external'].includes(record.role) ||
     !t.auth_time ||
+    t.auth_time <= (record.invalidBefore || 0) ||
     now / 1000 - t.auth_time > 28800 ||
     (requireMfa && t.firebase?.sign_in_second_factor !== 'totp')
   )
@@ -295,6 +310,7 @@ export function adminPatch(o, sell) {
   exact(o, ('nombre whatsapp email comentarios estadoCivil status ' + props).split(' '))
   for (const [k, v] of Object.entries(o)) {
     if (k === 'status') choice(v, statuses[sell ? 'sell' : 'buy'])
+    else if (k === 'estadoCivil') civil(v)
     else if (k === 'nombre') text(v, 199, 2)
     else if (k === 'whatsapp') requireThat(typeof v === 'string' && /^\d{10}$/.test(v))
     else if (k === 'precioPedido' || k === 'presupuestoMax') amount(v, true)

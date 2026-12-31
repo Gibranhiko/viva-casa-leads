@@ -849,6 +849,7 @@ export function SellerLeadDetailPage() {
                 options={[
                   { value: 'soltero', label: 'Soltero/a' },
                   { value: 'casado', label: 'Casado/a' },
+                  { value: 'union_libre', label: 'Unión libre' },
                   { value: 'divorciado', label: 'Divorciado/a' },
                   { value: 'viudo', label: 'Viudo/a' },
                 ]}

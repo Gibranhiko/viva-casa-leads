@@ -1,3 +1,5 @@
+import { desk, deskCosts } from './desk.js'
+import { civil } from './policy.js'
 import { screening } from './review.js'
 import { caseActions, workflow, reserveAddress, pauseLinked, canWork } from './workflow.js'
 import { reconcile } from './maintenance.js'
@@ -30,6 +32,7 @@ const publicActions = ['register', 'extra']
 const adminActions = ['contacts', 'contact', 'update', 'archive', 'export', 'maintenance']
 const actions = [
   ...publicActions,
+  ...Object.keys(deskCosts),
   ...adminActions,
   ...caseActions,
   'newBuyer',
@@ -142,6 +145,7 @@ export function createService(db, bucket, clock = Date.now, localAuth = false) {
   function homeView(data, who) {
     if (who.role === 'admin') return data
     const safe = { ...data }
+    delete safe.checklist
     delete safe.addressKey
     delete safe.sellerId
     delete safe.relatedSellers
@@ -235,6 +239,7 @@ export function createService(db, bucket, clock = Date.now, localAuth = false) {
           if (media) {
             finish(t, ref, media, [], now)
             data.fotoPaths = media.paths
+            Object.assign(data, screening({ ...prev, ...data }))
           }
           t.update(ref, {
             ...data,
@@ -253,6 +258,7 @@ export function createService(db, bucket, clock = Date.now, localAuth = false) {
     if (act === 'enroll') return { allowed: true }
     if (who.role === 'external') {
       const allowed = [
+        ...Object.keys(deskCosts),
         'session',
         'homes',
         'home',
@@ -281,27 +287,41 @@ export function createService(db, bucket, clock = Date.now, localAuth = false) {
     await reserve(db, now, [
       [
         'work-' + day,
-        ['task', 'introduce', 'follow'].includes(act)
-          ? 115
-          : ['homes', 'contacts', 'home', 'cases', 'duplicates', 'roster', 'introductions'].includes(act)
-            ? 55
-            : 8,
+        deskCosts[act] ||
+          (['task', 'introduce', 'follow'].includes(act)
+            ? 115
+            : ['homes', 'contacts', 'home', 'cases', 'duplicates', 'roster', 'introductions'].includes(
+                  act,
+                )
+              ? 55
+              : 8),
         lower('MAX_WORK_UNITS_DAY', 18000),
       ],
       ['member-' + day + '-' + hash(who.uid), 1, lower('MAX_STAFF_ACTIONS_DAY', 350)],
     ])
+    if (Object.hasOwn(deskCosts, act)) return desk(db, who, d, now)
     if (act === 'newBuyer') {
-      if (who.role !== 'external') forbid()
+      requireThat(d.kind === 'buy')
       if (process.env.PAUSE_INTAKE === 'true')
         fail('unavailable', 'Registro en pausa. Intenta más tarde.')
       exact(d, ['action', 'kind', 'token', 'values'])
-      exact(d.values, ['name', 'tel', 'town', 'col', 'price', 'permission', 'rooms', 'pay'])
+      exact(d.values, [
+        'name',
+        'tel',
+        'town',
+        'col',
+        'price',
+        'permission',
+        'rooms',
+        'pay',
+        'estadoCivil',
+      ])
       const { rooms, pay, ...profile } = d.values
       const data = {
         ...intake({ ...profile, kind: 'buy', source: 'Red de asesores' }),
         ...extras({ rooms, pay }, false),
         consent: { version: 'vc-ally-1', purpose: 'buy', attestedBy: who.uid },
-        contributedBy: who.uid,
+        ...(who.role === 'external' ? { contributedBy: who.uid } : {}),
         assignedTo: who.uid,
         assignedName: who.name,
       }
@@ -341,7 +361,16 @@ export function createService(db, bucket, clock = Date.now, localAuth = false) {
     }
     if (act === 'homes') {
       const query = isAdmin ? homes : homes.where('owner', '==', who.uid)
-      return page(query.orderBy('updatedAt', 'desc'), d.cursor, homes, who)
+      const [result, pending] = await Promise.all([
+        page(query.orderBy('updatedAt', 'desc'), d.cursor, homes, who),
+        db
+          .collection('collaborations')
+          .where('to', '==', who.uid)
+          .where('status', '==', 'pending')
+          .limit(1)
+          .get(),
+      ])
+      return { ...result, pending: !pending.empty }
     }
     if (act === 'save') {
       const values = cleanHome(d.values)
@@ -362,6 +391,12 @@ export function createService(db, bucket, clock = Date.now, localAuth = false) {
         const doc = {
           ...values,
           ...link,
+          ...(!link.sellerId
+            ? {
+                estadoCivil: civil(current ? current.estadoCivil : d.estadoCivil),
+                checklist: current?.checklist || {},
+              }
+            : {}),
           ownerName:
             current?.owner === who.uid ? who.name : current?.ownerName || current?.owner || who.name,
           attention: current?.attention || false,
@@ -373,6 +408,10 @@ export function createService(db, bucket, clock = Date.now, localAuth = false) {
           version: (current?.version || 0) + 1,
           updatedAt: stamp(),
           updatedBy: who.uid,
+        }
+        if (!link.sellerId && doc.estadoCivil === 'divorciado') {
+          doc.redFlags = [...new Set([...doc.redFlags, 'estado_civil_divorciado'])]
+          if (doc.reviewState === 'Revisada') doc.reviewState = 'Con alertas'
         }
         finish(t, ref, pics, current?.photos || [], now)
         t.set(ref, doc)

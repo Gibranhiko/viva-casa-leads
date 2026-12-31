@@ -1,23 +1,16 @@
 import { useEffect, useState } from 'react'
 import { createRoot } from 'react-dom/client'
-import {
-  ArrowLeft,
-  ArrowRight,
-  Check,
-  CircleAlert,
-  House,
-  UsersRound,
-  CalendarDays,
-  KeyRound,
-} from 'lucide-react'
+import { CircleAlert, ArrowLeft, ArrowRight, Check, CalendarDays } from 'lucide-react'
 import { api, session, logout, local, type Member } from './lib/api'
 import rules from '../functions/review.json'
 import logo from './assets/imagotipo.png'
 import { MUNICIPIOS_MTY } from './lib/municipios'
 import './team.css'
+import { Civil, Desk, Invite, FileLink } from './desk'
 
 type Data = Record<string, string>
 type Row = {
+  estadoCivil: string
   [key: string]: unknown
   town: string
   municipio: string
@@ -113,7 +106,8 @@ if (!teamRole) location.replace('/asesores')
 const admin = teamRole?.role === 'admin'
 const external = teamRole?.role === 'external'
 const inbox = admin && url.get('tipo') === 'solicitudes'
-const adding = external && !sell && url.get('alta') === '1'
+const desk = ['cruces', 'documentos', 'usuarios'].includes(url.get('tipo') || '')
+const adding = !sell && url.get('alta') === '1'
 if ((external && sell) || (!admin && (review || url.get('tipo') === 'solicitudes')))
   location.replace(route('buy'))
 const choices = ['1', '2', '3', '4+']
@@ -142,38 +136,34 @@ export function App({ member }: { member: Member }) {
         </div>
       </header>
       <main>
-        <nav className={admin ? 'adminNav' : ''} aria-label="Equipo">
-          <a href="/asesores">
-            <House /> Inventario
-          </a>
-          <a className={!inbox && !review && !sell ? 'active' : ''} href={route('buy')}>
-            <UsersRound />
+        <nav className="simple" aria-label="Equipo">
+          <a href="/asesores">Casas</a>
+          <a className={!desk && !inbox && !review && !sell ? 'active' : ''} href={route('buy')}>
             Compras
           </a>
-          {!external && (
-            <a className={sell ? 'active' : ''} href={route('sell')}>
-              <KeyRound />
-              Ventas
-            </a>
-          )}
-          {admin && (
-            <>
-              <a className={review ? 'active' : ''} href={route('duplicados')}>
-                <CircleAlert />
-                Duplicados
-              </a>
-              <a href="/admin" aria-label="Panel admin">
-                Panel
-              </a>
-            </>
-          )}
-        </nav>
-        {admin && !inbox && !id && (
-          <a className="inboxLink" href={route('solicitudes')}>
-            Solicitudes de colaboración <ArrowRight />
+          <a className={url.get('tipo') === 'cruces' ? 'active' : ''} href={route('cruces')}>
+            Cruces
           </a>
+          <a className={url.get('tipo') === 'documentos' ? 'active' : ''} href={route('documentos')}>
+            Expedientes
+          </a>
+        </nav>
+        {!external && !id && !adding && (
+          <div className="office">
+            <a href={route('sell')}>Vendedores</a>
+            {admin && (
+              <>
+                <a href={route('usuarios')}>Usuarios</a>
+                <a href={route('cruces') + '&tab=equipo'}>Comisiones</a>
+                <a href={route('duplicados')}>Duplicados</a>
+                <a href="/admin">Panel</a>
+              </>
+            )}
+          </div>
         )}
-        {inbox ? (
+        {desk ? (
+          <Desk member={member} />
+        ) : inbox ? (
           <Introductions />
         ) : adding ? (
           <NewBuyer />
@@ -246,7 +236,7 @@ function Queue() {
           {shown.length === rows.length ? rows.length : shown.length + ' de ' + rows.length} en lista
         </span>
       </div>
-      {external && (
+      {!sell && (
         <a className="button newBuyer" href={route('buy') + '&alta=1'}>
           Registrar comprador <ArrowRight />
         </a>
@@ -329,6 +319,7 @@ function NewBuyer() {
         token,
         values: {
           name: f.name,
+          estadoCivil: f.estadoCivil,
           tel,
           town: f.town,
           col: f.col,
@@ -384,10 +375,6 @@ function NewBuyer() {
               </datalist>
             </label>
             <label>
-              Colonia (opcional)
-              <input name="col" placeholder="Cualquier colonia" maxLength={90} />
-            </label>
-            <label>
               Presupuesto máximo · MXN
               <input
                 type="number"
@@ -398,18 +385,27 @@ function NewBuyer() {
                 max={999999999}
               />
             </label>
-            <Choose name="rooms" current="" title="Recámaras mínimas" values={choices} />
-            <Choose
-              name="pay"
-              current=""
-              title="Forma de pago"
-              values={['Infonavit', 'Banco', 'Contado', 'Otro', 'Aún no sé']}
-            />
+            <Civil />
           </div>
+          <details>
+            <summary>Colonia, recámaras y forma de pago</summary>
+            <div className="grid">
+              <label>
+                Colonia (opcional)
+                <input name="col" placeholder="Cualquier colonia" maxLength={90} />
+              </label>
+              <Choose name="rooms" current="" title="Recámaras mínimas" values={choices} />
+              <Choose
+                name="pay"
+                current=""
+                title="Forma de pago"
+                values={['Infonavit', 'Banco', 'Contado', 'Otro', 'Aún no sé']}
+              />
+            </div>
+          </details>
           <label className="check">
             <input type="checkbox" required name="permission" />
-            El comprador me autorizó a compartir sus datos con Viva Casa para buscar opciones y dar
-            seguimiento.
+            El comprador autorizó compartir sus datos con Viva Casa.
           </label>
           <Notice text={error} />
           <button className="save">
@@ -666,6 +662,7 @@ function Detail() {
             {sell ? 'Venta' : 'Compra'} · {row.assignedName || 'Sin asignar'}
           </small>
           <h1>{row.nombre}</h1>
+          <FileLink kind={kind} id={id!} value={row.estadoCivil} />
           <p>
             {area(row)} · {row.whatsapp}
           </p>
@@ -997,6 +994,7 @@ function Follow({ o, edited }: { o: Option; edited: boolean }) {
       {o.canOpen && <a href={property(o.id)}>Ver propiedad</a>}
       {anonymous && (
         <div className="introBox">
+          <Invite buyer={id!} property={o.id} disabled={edited || busy} />
           {intro ? (
             <p role="status">
               {intro === 'pending'
@@ -1005,9 +1003,8 @@ function Follow({ o, edited }: { o: Option; edited: boolean }) {
             </p>
           ) : (
             <>
-              <p>Viva Casa coordina la visita. Los datos de ambas partes se mantienen privados.</p>
-              <button disabled={busy || edited} onClick={request}>
-                Solicitar colaboración
+              <button className="link" disabled={busy || edited} onClick={request}>
+                Pedir apoyo a Viva Casa
               </button>
             </>
           )}

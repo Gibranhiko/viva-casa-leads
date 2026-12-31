@@ -21,6 +21,7 @@ const stamp = () => FieldValue.serverTimestamp()
 const pick = (d, fields) => Object.fromEntries(fields.filter((k) => d[k] != null).map((k) => [k, d[k]]))
 const checkKeys = Object.keys(rules.checks)
 const base = [
+  'estadoCivil',
   'nombre',
   'whatsapp',
   'town',
@@ -77,17 +78,17 @@ export const caseActions = [
   'introductions',
   'attendIntro',
 ]
-const trackKey = (buyer, property) => hash(buyer + '|' + property)
+export const trackKey = (buyer, property) => hash(buyer + '|' + property)
 // Un código por comprador y propiedad. No se entrega la clave real del inmueble ajeno.
-const alias = (buyer, property) => 'match_' + hash('match:' + buyer + ':' + property)
-const candidates = (homes, request) =>
+export const alias = (buyer, property) => 'match_' + hash('match:' + buyer + ':' + property)
+export const candidates = (homes, request) =>
   homes
     .where('townKey', '==', request.town)
     .where('live', '==', true)
     .where('price', '<=', request.price)
     .orderBy('price', 'desc')
     .limit(40)
-function areaLabel(home, request) {
+export function areaLabel(home, request) {
   // Nunca devolver observaciones, referencias ni texto de contacto como zona.
   const value = request.col || home.col
   return typeof value === 'string' && /^[\p{L} .'-]{2,65}$/u.test(value) ? value : 'Zona compatible'

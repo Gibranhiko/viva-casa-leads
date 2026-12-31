@@ -1396,3 +1396,62 @@ details p {
     font-size: 13px;
   }
 }
+
+.office {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 18px;
+  margin: -10px 0 14px;
+}
+.office a {
+  display: flex;
+  align-items: center;
+  font-size: 14px;
+  min-height: 44px;
+  font-weight: 650;
+  text-decoration: none;
+}
+.more summary {
+  cursor: pointer;
+  color: #145a50;
+  font-weight: 650;
+  line-height: 44px;
+  margin-bottom: 10px;
+}
+.form-quick .field {
+  margin-bottom: 12px;
+}
+@media (max-width: 550px) {
+  .teamlinks {
+    flex-wrap: nowrap;
+    gap: 1px;
+  }
+  .teamlinks a {
+    font-size: clamp(12px, 3.7vw, 14px);
+    padding-inline: 2px;
+  }
+  .form-quick .intro {
+    font-size: 14px;
+    margin-bottom: 12px;
+  }
+}
+
+.invitation {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  background: #fff0d8;
+  color: #813800;
+  padding: 12px 14px;
+  font-weight: 650;
+  text-decoration: none;
+  border-radius: 12px;
+  margin-bottom: 12px;
+}
+.form-quick .more summary {
+  margin-block: 0;
+}
+.form-quick .more {
+  margin-bottom: 12px;
+}

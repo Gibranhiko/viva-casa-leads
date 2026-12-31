@@ -1,6 +1,7 @@
+import requirements from '../../functions/requirements.json'
 import rules from '../../functions/review.json'
 import './portal.css'
-import { api, session, login, verify, logout, privacy, local } from '../lib/api'
+import { api, session, login, recover, verify, logout, privacy, local } from '../lib/api'
 import { compress } from '../lib/photos'
 import logo from '../assets/imagotipo.png?inline'
 import illustration from './illustration.svg?raw'
@@ -9,6 +10,7 @@ import icons from './icons.json'
 let member = null,
   challenge = '',
   cursor = null,
+  invited = false,
   token = '',
   busy = false
 const source =
@@ -169,6 +171,26 @@ async function perform(fn) {
     }
   }
 }
+function civilSelect(label) {
+  return (
+    '<div class="field"><label for="estadoCivil">' +
+    label +
+    '</label><select name="estadoCivil" id="estadoCivil"><option value="">Por confirmar</option>' +
+    Object.entries(requirements.civil)
+      .map(
+        ([k, v]) =>
+          '<option value="' +
+          k +
+          '" ' +
+          (cur.estadoCivil === k ? 'selected' : '') +
+          '>' +
+          v +
+          '</option>',
+      )
+      .join('') +
+    '</select></div>'
+  )
+}
 function client() {
   let buy = role === 'buy',
     what = buy ? 'Compra' : 'Venta'
@@ -196,6 +218,7 @@ function client() {
         'type="tel" autocomplete="tel" placeholder="81 0000 0000" maxlength="32"',
       ) +
       `<p class="hint" id="formatted" aria-live="polite"></p>` +
+      civilSelect('Estado civil (opcional)') +
       ck(
         'ok',
         'Acepto recibir ' +
@@ -308,24 +331,19 @@ function inventoryPage() {
   const admin = member.role === 'admin'
   const available = homes.filter((h) => h.live).length
   return (
-    '<nav class="teamlinks' +
-    (admin ? ' adminNav' : '') +
-    '" aria-label="Equipo"><a href="/asesores" aria-current="page">Inventario</a><a href="/equipo?tipo=buy">Compras</a>' +
-    (member.role === 'external'
-      ? '<a href="/equipo?tipo=buy&alta=1">Nuevo comprador</a>'
-      : '<a href="/equipo?tipo=sell">Ventas</a>') +
-    (admin
-      ? '<a href="/equipo?tipo=duplicados">Duplicados</a><a href="/admin" aria-label="Panel admin">Panel</a>'
+    '<nav class="teamlinks" aria-label="Equipo"><a href="/asesores" aria-current="page">Casas</a><a href="/equipo?tipo=buy">Compras</a><a href="/equipo?tipo=cruces">Cruces</a><a href="/equipo?tipo=documentos">Expedientes</a></nav>' +
+    (member.role !== 'external'
+      ? '<div class="office"><a href="/equipo?tipo=sell">Vendedores</a>' +
+        (admin
+          ? '<a href="/equipo?tipo=usuarios">Usuarios</a><a href="/equipo?tipo=cruces&tab=equipo">Comisiones</a><a href="/equipo?tipo=duplicados">Duplicados</a><a href="/admin">Panel</a>'
+          : '') +
+        '</div>'
       : '') +
-    '</nav>' +
-    (admin
-      ? '<a class="networkLink" href="/equipo?tipo=solicitudes">' +
-        ic('BriefcaseBusiness') +
-        ' Solicitudes de colaboración ' +
+    (invited
+      ? '<a class="invitation" href="/equipo?tipo=cruces&tab=contactos">Tienes una invitación para colaborar ' +
         ic('ChevronRight') +
         '</a>'
       : '') +
-    (member.role === 'external' ? '<p class="accent">Asesor externo</p>' : '') +
     '<div class="listTitle"><div>' +
     heading(admin ? 'Inventario del equipo' : 'Mis propiedades') +
     '<p>' +
@@ -448,7 +466,25 @@ function team() {
       heading('Acceso de asesores', 'Usa la cuenta que te asignó Viva Casa.') +
       (field('email', 'Correo', 'type="email" autocomplete="username"') +
         field('password', 'Contraseña', 'type="password" autocomplete="current-password"', '') +
-        next('Entrar'))
+        next('Entrar') +
+        btn('recover', 'Olvidé mi contraseña', 'textbtn block') +
+        '<p class="hint">Si perdiste tu autenticador, contacta a administración de Viva Casa.</p>')
+    )
+  if (state === 'recover')
+    return (
+      topNav('team', 'Acceso') +
+      heading('Recuperar contraseña', 'Escribe el correo que usas en Viva Casa.') +
+      field('email', 'Correo', 'type="email" autocomplete="email"') +
+      next('Enviar enlace')
+    )
+  if (state === 'recovered')
+    return (
+      topNav('team', 'Acceso') +
+      heading(
+        'Revisa tu correo',
+        'Si tu cuenta está registrada, recibirás un enlace para cambiar tu contraseña. Revisa también el correo no deseado.',
+      ) +
+      btn('team', 'Volver al acceso')
     )
   if (state === 'code')
     return (
@@ -464,9 +500,26 @@ function team() {
       next('Verificar')
     )
   if (state === 'inventory') return inventoryPage()
+  if (state === 'quick')
+    return (
+      topNav('inventory', 'Casas') +
+      heading('Registrar propiedad', 'Al activarla aparecerá en los cruces.') +
+      area() +
+      amount() +
+      chips('rooms', 'Recámaras (opcional)', num) +
+      civilSelect('Estado civil del vendedor') +
+      '<details class="more" ' +
+      (cur.expandPhotos ? 'open' : '') +
+      '><summary>Fotos y tipo de propiedad</summary>' +
+      chips('type', 'Tipo de propiedad', types) +
+      photoRow() +
+      '</details>' +
+      next('Guardar borrador') +
+      btn('property', 'Completar y activar ahora', 'textbtn block')
+    )
   if (state === 'property')
     return (
-      step(1, 'inventory', 'Ficha') +
+      step(1, active < 0 && !cur.sellerId ? 'quick' : 'inventory', 'Ficha') +
       heading(active < 0 ? 'Registrar propiedad' : 'Editar propiedad') +
       (cur.sellerId ? '<p class="hint">Captación vinculada a una solicitud de venta.</p>' : '') +
       '<div class="propertyGrid"><div>' +
@@ -529,6 +582,11 @@ function team() {
           .join(' · '),
       ),
     ) +
+    '<a class="networkLink" href="/equipo?tipo=documentos&kind=home&id=' +
+    encodeURIComponent(d.id) +
+    '">Expediente del vendedor ' +
+    ic('ChevronRight') +
+    '</a>' +
     '<p class="hint">Captó ' +
     esc(d.ownerName || d.owner) +
     ' · ' +
@@ -556,7 +614,7 @@ function team() {
  <div class="photoRow">${d.photos.map((p, i) => (d.previews[p] ? `<div class="photo"><img src="${esc(d.previews[p])}" alt="Foto ${i + 1}"></div>` : '')).join('')}</div>
  ${d.photos.length > Object.keys(d.previews).length ? '<p>Hay fotos sin vista previa. Se conservan al editar.</p>' : ''}
  <div class="box"><h3>${d.live ? (found.length === 1 ? '1 búsqueda compatible' : found.length + ' búsquedas compatibles') : 'Cruces en pausa'}</h3>
- <p>${!d.live ? 'Verifica y activa para buscar coincidencias.' : d.type !== 'Casa' ? 'Por ahora se cruzan únicamente casas.' : found.length ? 'El equipo debe confirmar las condiciones antes de proponer una visita.' : 'Aún no hay búsquedas que coincidan.'}</p>
+ <p>${!d.live ? 'Verifica y activa para buscar coincidencias.' : d.type !== 'Casa' ? 'Por ahora se cruzan únicamente casas.' : found.length ? 'En Cruces puedes revisar las invitaciones de otros asesores.' : 'Aún no hay búsquedas que coincidan.'}</p>
  ${d.partial ? '<p>Resultado parcial entre las primeras 40 búsquedas por presupuesto.</p>' : ''}
  ${member.role === 'admin' ? found.map((id, i) => `<a class="textbtn" href="/equipo?tipo=buy&id=${encodeURIComponent(id)}">Revisar compra ${i + 1}</a>`).join('') : ''}</div>` +
     (d.attention
@@ -572,7 +630,7 @@ function team() {
   )
 }
 function layout(s) {
-  const work = member && ['inventory', 'property', 'details', 'view'].includes(s)
+  const work = member && ['inventory', 'quick', 'property', 'details', 'view'].includes(s)
   $('screen').className =
     'screen ' +
     (s === 'inventory'
@@ -671,6 +729,7 @@ async function inventory(more = false) {
   const previous = homeFilter
   const page = await api('homes', { cursor: more ? cursor : null })
   homes = (more ? homes : []).concat(page.rows.map(unpack))
+  invited = page.pending
   cursor = page.next
   cur = {}
   active = -1
@@ -722,6 +781,7 @@ async function save(live) {
     },
   }
   if (cur.id) Object.assign(data, { id: cur.id, version: cur.version })
+  if (!cur.id && !cur.sellerId) data.estadoCivil = cur.estadoCivil || ''
   if (cur.sellerId) data.sellerId = cur.sellerId
   const { id, duplicate } = await api('save', data)
   if (duplicate)
@@ -738,6 +798,25 @@ async function save(live) {
   }
 }
 async function proceed() {
+  if (state === 'recover') {
+    const email = $('email').value.trim()
+    if (!email || !$('email').checkValidity()) return showerr('email', 'Escribe un correo válido.')
+    await recover(email)
+    cur = {}
+    return render('recovered')
+  }
+  if (state === 'quick') {
+    if (
+      !checkFields([
+        ['town', cur.town, 'Elige un municipio.'],
+        ['other', cur.town !== 'Otro municipio' || town(cur).length >= 2, 'Escribe el municipio.'],
+        ['col', cur.col.trim().length >= 2, 'Escribe la colonia.'],
+        ['price', cur.price >= 10000 && cur.price <= 999999999, 'Revisa el precio en pesos.'],
+      ])
+    )
+      return
+    return save(false)
+  }
   if (state === 'team') {
     const email = $('email').value.trim(),
       password = $('password').value
@@ -809,6 +888,7 @@ async function proceed() {
       name: cur.name,
       tel: phone(cur.tel),
       permission: cur.ok,
+      estadoCivil: cur.estadoCivil || '',
       source,
       ...(role === 'sell' ? { type: cur.type } : {}),
     }
@@ -916,7 +996,8 @@ async function go(v) {
     homeFilter = null
     cur = draft()
     active = -1
-    return render('property')
+    cur.type = 'Casa'
+    return render('quick')
   }
   if (v === 'draft') {
     if (!town(cur) && !cur.col.trim() && !cur.type && !cur.price)
@@ -945,6 +1026,7 @@ async function go(v) {
 }
 function redrawPhotos() {
   const y = window.scrollY
+  cur.expandPhotos = document.querySelector('.form-quick details')?.open
   cur.expandChecks = $('optionalChecks')?.open
   render(state, false)
   window.scrollTo(0, y)

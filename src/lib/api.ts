@@ -6,6 +6,7 @@ import {
   initializeAuth,
   browserSessionPersistence,
   signInWithEmailAndPassword,
+  sendPasswordResetEmail,
   signOut,
   getMultiFactorResolver,
   multiFactor,
@@ -112,5 +113,17 @@ export async function verify(code: string) {
   } catch {
     await logout()
     throw Error('Acceso restringido.')
+  }
+}
+
+export async function recover(email: string) {
+  const { auth } = client()
+  auth.languageCode = 'es'
+  try {
+    await sendPasswordResetEmail(auth, email)
+  } catch (error) {
+    const code = (error as { code?: string }).code
+    if (code !== 'auth/user-not-found' && code !== 'auth/user-disabled')
+      throw Error('No pudimos procesar la solicitud. Revisa tu correo e intenta más tarde.')
   }
 }
